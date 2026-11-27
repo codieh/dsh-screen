@@ -96,6 +96,9 @@ window.__ModuleLoader__.load({
       emptyTitle: 'Nothing captured yet',
       emptyBody: 'Start observing, then switch to another window. This page will not record itself. Representative images are analysed together into activities.',
       emptyNote: 'macOS asks for Screen Recording permission on the first capture.',
+      windowsNote: 'Windows captures your primary display in the signed-in desktop. Unlock the desktop to resume recording.',
+      windowsPermissionBody: 'Windows capture requires an unlocked interactive desktop. Security and sign-in screens are not captured.',
+      windowsPermissionTitle: 'Waiting for the Windows desktop',
       permissionTitle: 'Screen Recording permission is required',
       permissionBody: 'macOS blocks screen capture until this application is allowed. Open System Settings, enable Screen & System Audio Recording for DeepSeek Harness, then restart the application.',
       openSettings: 'Open System Settings',
@@ -196,6 +199,9 @@ window.__ModuleLoader__.load({
       emptyTitle: '还没有记录',
       emptyBody: '开始后请切换到其他窗口，本页面不会采集自己。模型会将多张代表图合并理解为一段活动。',
       emptyNote: '首次截屏时 macOS 会请求“屏幕录制”权限。',
+      windowsNote: 'Windows 采集当前登录桌面的主屏；锁屏后等待解锁，不需要 Swift 或 macOS 录屏授权。',
+      windowsPermissionBody: 'Windows 采集需要已解锁的交互式桌面，不采集登录界面或安全桌面。',
+      windowsPermissionTitle: '等待 Windows 桌面可用',
       permissionTitle: '需要“屏幕录制”权限',
       permissionBody: 'macOS 未允许本应用截屏。请打开系统设置，在“隐私与安全性 › 屏幕与系统音频录制”中勾选 DeepSeek Harness，然后重启应用。',
       openSettings: '打开系统设置',
@@ -754,10 +760,10 @@ window.__ModuleLoader__.load({
             },
               denied
                 ? h(React.Fragment, null,
-                  h('h2', null, t('permissionTitle')),
-                  h('p', null, t('permissionBody')),
+                  h('h2', null, t(state?.platform === 'win32' ? 'windowsPermissionTitle' : 'permissionTitle')),
+                  h('p', null, t(state?.platform === 'win32' ? 'windowsPermissionBody' : 'permissionBody')),
                   h('div', { className: 'st-banner-row' },
-                    h('button', {
+                    state?.platform !== 'win32' && h('button', {
                       className: 'st-btn primary',
                       type: 'button',
                       onClick: () => { void act('openPermission') },
@@ -810,7 +816,7 @@ window.__ModuleLoader__.load({
                   disabled: pending || running || Boolean(state && state.ready === false),
                   onClick: () => { void act('start') },
                 }, screenWaiting ? t('screenWaiting') : busy ? t('working') : running ? t('recording') : t('start')),
-                selectedDate === today && h('p', { className: 'st-note' }, t('emptyNote')),
+                selectedDate === today && h('p', { className: 'st-note' }, t(state?.platform === 'win32' ? 'windowsNote' : 'emptyNote')),
               )
               : records.map((record) => renderRecord(record, {
                 key: record.id,

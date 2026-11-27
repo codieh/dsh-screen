@@ -31,6 +31,7 @@ export interface CaptureOptions {
   spawnProcess?: typeof import('node:child_process').spawn; setTimer?: typeof setTimeout; clearTimer?: typeof clearTimeout
 }
 export interface RuntimeAdapters {
+  platform?: NodeJS.Platform
   fs?: typeof import('node:fs/promises'); run?: (command: string, args: string[]) => Promise<unknown>
   home?: string; now?: () => number; uuid?: () => string
   setTimer?: typeof setTimeout; clearTimer?: typeof clearTimeout

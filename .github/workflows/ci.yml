@@ -19,6 +19,29 @@ defaults:
     shell: bash
 
 jobs:
+  windows:
+    name: Windows capture (Node 24)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run build
+      # Windows 作业验证共享协议、选图与本平台后端；不运行含 macOS 虚拟路径的宿主测试桩。
+      - run: node --test --test-timeout=10000 tests/analysis-response.test.js tests/frames.test.js tests/simple-selection.test.js tests/capture.test.js tests/windows-capture.test.js
+      # 编译 C# 并编码内存图像，不采集 CI 桌面。
+      - run: node scripts/windows-self-check.mjs
+      - run: npm pack --ignore-scripts --pack-destination $env:RUNNER_TEMP
   test:
     name: Checks (Node 24 / macOS)
     runs-on: macos-15
