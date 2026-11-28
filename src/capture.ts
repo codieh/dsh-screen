@@ -37,6 +37,7 @@ export function decodeFrame(message: any): CaptureFrame {
 
 /** 原生流保持运行，只有选中的帧落盘；不再启动输入监听或逐帧外部转换命令。 */
 export class MacCapture {
+  declare excludedApps: string[];
   declare root: string;
   declare log: CaptureOptions['log'];
   declare spawn: typeof spawn;
@@ -56,9 +57,10 @@ export class MacCapture {
   declare streamChild: ChildProcess | null;
   declare starting: Promise<void> | null;
 
-  constructor({ root, onFrame, onPresence, onError, log, maxDimension = 1600, sampleIntervalSec = 5, spawnProcess = spawn, setTimer = setTimeout, clearTimer = clearTimeout }: CaptureOptions) {
+  constructor({ root, onFrame, onPresence, onError, log, maxDimension = 1600, sampleIntervalSec = 5, excludedApps = [], spawnProcess = spawn, setTimer = setTimeout, clearTimer = clearTimeout }: CaptureOptions) {
     if (!Number.isSafeInteger(sampleIntervalSec) || sampleIntervalSec < 1) throw new Error('sampleIntervalSec must be a positive integer')
     Object.assign(this, { root, onFrame, onPresence, onError, log, maxDimension, sampleIntervalSec, spawn: spawnProcess, setTimer, clearTimer })
+    this.excludedApps = [...excludedApps]
     this.state = 'stopped'
     this.epoch = 0
     this.wakeTimer = null
@@ -107,7 +109,8 @@ export class MacCapture {
       let buffer = ''
       let detail = ''
       const child = this.spawn(binary, [`--dimension=${this.maxDimension}`, `--sample-interval-sec=${this.sampleIntervalSec}`,
-        ...(!single && this.recovering ? ['--no-permission-prompt'] : []), ...(single ? ['--once'] : [])], { stdio: ['ignore', 'pipe', 'pipe'] })
+        ...this.excludedApps.map((id) => `--exclude-app=${id}`),
+        ...(!single && this.recovering ? ['--no-permission-prompt'] : []), ...(single ? ['--once'] : [])], { stdio: ['pipe', 'pipe', 'pipe'] })
       if (!single) this.streamChild = child
       this.jobs.add(child)
       const timer = this.setTimer(() => fail(new Error(this.recovering && !single
@@ -133,6 +136,7 @@ export class MacCapture {
         else this.onError(error)
       }
       child.stderr.on('data', (data) => { detail = `${detail}${data}`.slice(-16000) })
+      child.stdin.on('error', fail)
       child.stdout.on('data', (data) => {
         if (epoch !== this.epoch || failed) return
         buffer += String(data)
@@ -165,7 +169,8 @@ export class MacCapture {
               if (!Number.isFinite(message.at) || !message.context || typeof message.context !== 'object' || Array.isArray(message.context)) throw new Error('invalid native presence message')
               if (single && message.type === 'excluded') {
                 cleanup(); settled = true
-                reject(Object.assign(new Error('纪事自身页面已排除，请切换到其他窗口后再采集'), { code: 'SELF_SURFACE' }))
+                const appExcluded = message.reason === 'app-list'
+                reject(Object.assign(new Error(appExcluded ? '当前应用在排除名单中，不进行截图' : '纪事自身页面已排除，请切换到其他窗口后再采集'), { code: appExcluded ? 'APP_EXCLUDED' : 'SELF_SURFACE' }))
                 child.kill()
               } else {
                 if (ready) confirmStream()
@@ -231,6 +236,15 @@ export class MacCapture {
   }
 
   once() { return this.launch(true) }
+
+  async setExcludedApps(apps: string[]): Promise<void> {
+    this.excludedApps = [...apps]
+    const input = this.streamChild?.stdin
+    if (!input || input.destroyed) return
+    // 只更新采集端规则，不重建流、取消分析或处理旧队列。
+    await new Promise<void>((resolve, reject) => input.write(`${JSON.stringify({ type: 'set-excluded-apps', apps })}\n`,
+      (error) => error ? reject(error) : resolve()))
+  }
 
   cancelWake() { if (this.wakeTimer !== null) this.clearTimer(this.wakeTimer); this.wakeTimer = null }
 

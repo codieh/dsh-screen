@@ -51,7 +51,13 @@ function renderPanel(state, environment = {}) {
       register: (options, component) => { if (options.name === 'main') Panel = component },
     },
   })
-  return Panel({ t: (key) => labels[key] || key })
+  const tree = Panel({ t: (key) => labels[key] || key })
+  // 子组件使用独立的 Hook 区间，允许在交互后重渲染同一份状态。
+  environment.renderComponent = (component, props = {}) => {
+    stateIndex = 100; refIndex = 100
+    return component.type({ ...component.props, ...props })
+  }
+  return tree
 }
 
 function allNodes(tree) {
@@ -78,6 +84,94 @@ test('model settings form provides model, reasoning and explicit save controls',
   assert.ok(text(form).includes('跟随宿主模型'))
   assert.ok(text(form).includes('模型默认'))
   assert.ok(nodes.some((node) => node.type === 'button' && text(node) === '保存模型设置'))
+})
+
+test('exclusions expose searchable selection, explicit save and foreground-only semantics', () => {
+  const environment = {}
+  const tree = renderPanel({ ready: true, running: true, excludedApp: 'Private', excludedApps: ['test.private'], records: [], observations: [] }, environment)
+  const component = allNodes(tree).find((node) => node.type?.name === 'ExclusionSettings')
+  const form = environment.renderComponent(component)
+  for (const expected of ['应用采集排除', '1 个应用不采集', '已排除', '正在运行的应用', '移除', '保存更改', 'test.private', '不会遮挡后台窗口']) assert.ok(text(form).includes(expected), expected)
+  assert.ok(allNodes(form).some((node) => node.type === 'input' && node.props.type === 'search'))
+  assert.ok(!allNodes(form).some((node) => node.type === 'select'))
+  assert.equal(allNodes(form).find((node) => node.type === 'button' && text(node) === '保存更改').props.disabled, true)
+  assert.ok(text(tree).includes('已跳过前台应用: Private'))
+  assert.ok(!text(tree).includes('纪事自身页面已排除。请切换'))
+})
+
+function exclusionHarness({ ids = ['test.private'], apps = [], act = async () => null } = {}) {
+  const environment = { values: new Map([[101, apps]]), refs: new Map() }
+  const state = { ready: true, excludedApps: ids, records: [], observations: [] }
+  const tree = renderPanel(state, environment)
+  const component = allNodes(tree).find((node) => node.type?.name === 'ExclusionSettings')
+  const render = () => environment.renderComponent(component, { state, act })
+  const button = (form, label) => allNodes(form).find((node) => node.type === 'button' && text(node) === label)
+  return { environment, state, render, button }
+}
+
+test('exclusions can search by ID, select multiple apps and discard the whole draft', () => {
+  const h = exclusionHarness({ apps: [{ name: 'Editor', bundleId: 'test.editor' }, { name: 'Private', bundleId: 'test.private' }] })
+  let form = h.render()
+  allNodes(form).find((node) => node.props.type === 'search').props.onChange({ target: { value: 'TEST.EDITOR' } })
+  form = h.render()
+  let checkboxes = allNodes(form).filter((node) => node.props.type === 'checkbox')
+  assert.equal(checkboxes.length, 1)
+  checkboxes[0].props.onChange({ target: { checked: true } })
+  form = h.render()
+  assert.deepEqual(Array.from(h.environment.values.get(100)), ['test.private', 'test.editor'])
+  assert.ok(text(form).includes('尚未生效'))
+  assert.equal(h.button(form, '保存更改').props.disabled, false)
+  h.button(form, '撤销更改').props.onClick()
+  form = h.render()
+  assert.deepEqual(Array.from(h.environment.values.get(100)), ['test.private'])
+  assert.equal(h.button(form, '保存更改').props.disabled, true)
+})
+
+test('exclusion save failure preserves the draft and success confirms the applied list', async () => {
+  let succeed = false; const calls = []
+  const h = exclusionHarness({ act: async (action, payload) => {
+    calls.push({ action, payload })
+    if (!succeed) return null
+    h.state.excludedApps = payload.excludedApps
+    return h.state
+  } })
+  let form = h.render()
+  h.button(form, '移除').props.onClick()
+  await h.button(h.render(), '保存更改').props.onClick()
+  form = h.render()
+  assert.ok(text(form).includes('排除名单未保存'))
+  assert.equal(h.button(form, '保存更改').props.disabled, false)
+  assert.deepEqual(Array.from(h.environment.values.get(100)), [])
+  succeed = true
+  await h.button(form, '保存更改').props.onClick()
+  form = h.render()
+  assert.ok(text(form).includes('已保存 · 对后续采集生效'))
+  assert.equal(h.button(form, '保存更改').props.disabled, true)
+  assert.equal(calls[1].action, 'setExcludedApps')
+  assert.deepEqual(Array.from(calls[1].payload.excludedApps), [])
+})
+
+test('a changed order alone is not an unsaved exclusion change', () => {
+  const h = exclusionHarness({ ids: ['a', 'b'] })
+  h.environment.values.set(100, ['b', 'a'])
+  assert.equal(h.button(h.render(), '保存更改').props.disabled, true)
+})
+
+test('application loading failures remain visible without losing saved exclusions', async () => {
+  const effects = []
+  const environment = { values: new Map([[105, true]]), refs: new Map(), effects,
+    fetch: async () => { throw new Error('native list unavailable') } }
+  const tree = renderPanel({ ready: true, excludedApps: ['test.private'], records: [] }, environment)
+  effects.length = 0
+  const component = allNodes(tree).find((node) => node.type?.name === 'ExclusionSettings')
+  environment.renderComponent(component)
+  const cleanup = effects[1]()
+  await new Promise((resolve) => setImmediate(resolve))
+  const form = environment.renderComponent(component)
+  assert.ok(text(form).includes('读取应用列表失败: native list unavailable'))
+  assert.ok(text(form).includes('test.private'))
+  assert.ok(allNodes(form).some((node) => node.props.role === 'alert'))
+  cleanup()
 })
 
 test('panel shows observation, analysis, queue counts and keyframe reasons', () => {

@@ -16,6 +16,12 @@ Unused candidates are removed after successful analysis, and unreferenced local 
 
 The main list shows goals with expandable phase details and evidence. The model picks a meaningful main cover or keeps the old cover for supporting work. Capture Evidence shows pending/failed candidates and retained assigned observations. Analyse Now can run early on queued images; it does not capture the recorder page.
 
+## Application Exclusion List
+
+Open App capture exclusions in the panel, search and check running applications, then select Save changes. Review or remove exclusions on the left. Unsaved changes are marked and can be discarded. Refresh apps after opening an application that is missing. Settings persist as bundle IDs in SQLite settings.excludedApps; the default is empty and an initial excludedApps configuration is also supported. Listing applications reads identities only, without recording the screen or asking for recording permission.
+
+Only the native sampling layer checks the list. A matching foreground app skips JPEG creation and reports excluded/app-list; idle samples follow the same rule. Background windows are not filtered. Updates travel over the capture process control channel without restarting capture, cancelling analysis, clearing existing candidates/events or changing sessions. There is no second list check in the backend or model-input path. Removing an app and saving allows subsequent captures again.
+
 ## Self-Surface Exclusion
 
 The visible panel marks its window title with `[dsh-screen-trail]`; hiding or unmounting removes the marker. Native capture excludes a focused marked window before encoding and persistence. Ordinary Harness chat remains eligible. Start observing, then switch to another window.

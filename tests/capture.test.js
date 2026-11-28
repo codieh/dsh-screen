@@ -28,7 +28,8 @@ function native(mode = 'frame', timers = {}) {
   const capture = new MacCapture({ root: '/unused', onFrame: (frame) => frames.push(frame), onError: (error) => errors.push(error), onPresence: (message) => presences.push(message), log: (event, data) => logs.push({ event, data }), ...timers,
     spawnProcess: (_command, args) => {
       const currentMode = Array.isArray(mode) ? mode[children.length] : mode
-      const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter()
+      const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.stdin = new EventEmitter()
+      child.commands = []; child.stdin.write = (line, callback) => { child.commands.push(JSON.parse(line)); callback() }
       let closed = false
       child.kill = () => { if (!closed) { closed = true; queueMicrotask(() => child.emit('close', 0)) } }
       child.send = (message) => child.stdout.emit('data', `${JSON.stringify(message)}\n`)
@@ -41,6 +42,7 @@ function native(mode = 'frame', timers = {}) {
         child.send({ type: 'ready', sampleIntervalSec: capture.sampleIntervalSec })
         if (currentMode === 'frame') child.send(packet())
         else if (currentMode === 'excluded') child.send({ type: 'excluded', at: 1700000000000, context: { title: 'Harness [dsh-screen-trail]' } })
+        else if (currentMode === 'app-excluded') child.send({ type: 'excluded', at: 1700000000000, reason: 'app-list', context: { app: 'Private', bundleId: 'test.private' } })
         if (args.includes('--once')) child.kill()
       })
       return child
@@ -78,6 +80,25 @@ test('sampling interval reaches the native helper and rejects invalid values', a
   assert.ok(h.children[0].args.includes('--sample-interval-sec=17'))
   assert.equal(h.logs.find((item) => item.event === 'capture.ready').data.sampleIntervalSec, 17)
   for (const value of [0, -1, 1.5, NaN]) assert.throws(() => native('frame', { sampleIntervalSec: value }), /positive integer/)
+})
+
+test('exclusion list reaches native capture and updates live without rebuilding the stream', async (t) => {
+  const h = native('frame', { excludedApps: ['test.private'] }); t.after(() => h.capture.stop())
+  await h.capture.start(); await settle()
+  assert.ok(h.children[0].args.includes('--exclude-app=test.private'))
+  await h.capture.setExcludedApps(['test.mail'])
+  assert.deepEqual(h.children[0].commands, [{ type: 'set-excluded-apps', apps: ['test.mail'] }])
+  assert.equal(h.children.length, 1)
+  await h.capture.once()
+  assert.ok(h.children[1].args.includes('--exclude-app=test.mail'))
+  await h.capture.setExcludedApps([])
+  assert.deepEqual(h.children[0].commands.at(-1).apps, [])
+})
+
+test('manual app exclusion is a normal refusal and does not report self-surface or native failure', async () => {
+  const h = native('app-excluded')
+  await assert.rejects(h.capture.once(), { code: 'APP_EXCLUDED' }); await settle()
+  assert.equal(h.errors.length, 0); h.capture.stop()
 })
 test('single capture resolves an actual frame and releases its native process', async () => {
   const h = native(); const frame = await h.capture.once(); await settle()
