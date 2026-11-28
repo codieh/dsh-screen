@@ -104,7 +104,7 @@ test('panel shows observation, analysis, queue counts and keyframe reasons', () 
     assert.ok(content.includes(expected), expected)
   }
   const capture = allNodes(tree).find((node) => node.type === 'button' && text(node) === '立即分析')
-  assert.equal(capture.props.disabled, true)
+  assert.equal(capture.props.disabled, false)
 })
 
 test('pending observations show context without requesting retired input permissions', () => {

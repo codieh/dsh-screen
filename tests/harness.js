@@ -269,6 +269,7 @@ export async function createHost({ hold = false, reply, toolScript, corrupt = fa
       if (history) store.save({ records: history.records, events: history.activities || [], settings: {
         legacyResetPending: false, analysisSessionId: history.analysisSessionId ?? null,
         analysisRetry: history.analysisRetry ?? null,
+        ...(history.batchClock ? { batchClock: history.batchClock } : {}),
         ...(history.excludedApps ? { excludedApps: history.excludedApps } : {}),
         ...(history.sampleIntervalSec !== undefined ? { sampleIntervalSec: history.sampleIntervalSec } : {}),
         ...(history.analysisWindowSec !== undefined ? { analysisWindowSec: history.analysisWindowSec } : {}),
@@ -280,6 +281,7 @@ export async function createHost({ hold = false, reply, toolScript, corrupt = fa
           analysisSessionId: store.setting('analysisSessionId') ?? null, sampleIntervalSec: store.setting('sampleIntervalSec'),
           analysisWindowSec: store.setting('analysisWindowSec'),
           analysisRetry: store.setting('analysisRetry'),
+          batchClock: store.setting('batchClock'),
           excludedApps: store.setting('excludedApps'),
           ...(store.setting('modelSettings') ? { modelSettings: store.setting('modelSettings') } : {}) }
         close()
