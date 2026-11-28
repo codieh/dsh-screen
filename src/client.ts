@@ -241,8 +241,9 @@ window.__ModuleLoader__.load({
   background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-primary);
   font-size:14px; line-height:1.6; }
 .st-page :focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:2px; }
-/* 展开应用设置时，限制头部高度并允许滚动，避免窄屏下时间线和保存按钮无法访问。 */
-.st-head { flex:none; max-height:70%; overflow:auto; padding:calc(28px + var(--dsh-frame-top-clearance, 0px)) clamp(24px,4vw,48px) 14px;
+/* 展开后头部会出现滚动条；始终预留其宽度，避免顶部控件因可用宽度变化而换行。
+   将内边距计入高度上限，确保窄屏下仍能访问时间线。 */
+.st-head { flex:none; box-sizing:border-box; max-height:70%; overflow:auto; scrollbar-gutter:stable; padding:calc(28px + var(--dsh-frame-top-clearance, 0px)) clamp(24px,4vw,48px) 14px;
   border-bottom:0.5px solid var(--dsw-alias-border-l1);
   background:var(--dsw-alias-bg-base); }
 .st-headrow { display:flex; flex-wrap:wrap; align-items:center; gap:10px 12px; max-width:960px; margin:0 auto; }
