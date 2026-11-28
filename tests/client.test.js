@@ -71,6 +71,31 @@ function text(tree) {
   return tree.children.map(text).join(' ')
 }
 
+test('window drag belongs only to the top clearance and title, not the expandable settings or content', () => {
+  const tree = renderPanel({ ready: true, records: [], observations: [], excludedApps: ['test.private'] })
+  const nodes = allNodes(tree)
+  const regions = nodes.filter((node) => node.props['data-window-drag'])
+  assert.equal(regions.length, 2)
+  const band = regions.find((node) => node.props.className === 'st-window-drag')
+  const title = regions.find((node) => node.props.className === 'st-titleblock')
+  assert.equal(band.props['aria-hidden'], true)
+  assert.equal(band.children.length, 0)
+  assert.ok(text(title).includes('屏幕纪事'))
+  for (const region of regions) {
+    assert.ok(!allNodes(region).some((node) => ['button', 'input', 'select', 'textarea', 'details', 'label'].includes(node.type)))
+    assert.ok(!allNodes(region).some((node) => ['ModelSettings', 'ExclusionSettings'].includes(node.type?.name)))
+  }
+  for (const name of ['st-page', 'st-head', 'st-body', 'st-dates']) {
+    assert.equal(nodes.find((node) => node.props.className === name).props['data-window-drag'], undefined)
+  }
+  // 拖拽带与头部内边距使用同一高度，不能用固定值盖住第一行控件。
+  assert.match(source, /\.st-window-drag\s*\{[^}]*height:\s*var\(--st-head-top\)/)
+  assert.match(source, /padding:\s*var\(--st-head-top\)/)
+  // 截图预览覆盖顶部时必须扣除拖窗区域，不能让遮罩上的点击变成拖动窗口。
+  const preview = renderPanel({ ready: true, records: [], observations: [] }, { values: new Map([[4, 'preview-image']]) })
+  assert.equal(allNodes(preview).find((node) => node.props.className === 'st-preview').props['data-window-drag-exclude'], true)
+})
+
 test('model settings form provides model, reasoning and explicit save controls', () => {
   const tree = renderPanel({ ready: true, records: [], observations: [],
     modelSettings: { provider: 'mock', model: 'vision', reasoningEffort: 'low' } })

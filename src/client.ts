@@ -243,11 +243,14 @@ window.__ModuleLoader__.load({
   background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-primary);
   font-size:14px; line-height:1.6; }
 .st-page :focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:2px; }
-.st-head { flex:none; box-sizing:border-box; padding:calc(28px + var(--dsh-frame-top-clearance, 0px)) clamp(24px,4vw,48px) 14px;
+.st-head { --st-head-top:calc(28px + var(--dsh-frame-top-clearance, 0px)); position:relative;
+  flex:none; box-sizing:border-box; padding:var(--st-head-top) clamp(24px,4vw,48px) 14px;
   border-bottom:0.5px solid var(--dsw-alias-border-l1);
   background:var(--dsw-alias-bg-base); }
+/* 留白与标题接入宿主原生拖窗；设置区不属于拖拽区域，展开后仍可正常操作。 */
+.st-window-drag { position:absolute; inset:0 0 auto; height:var(--st-head-top); user-select:none; }
 .st-headrow { display:flex; flex-wrap:wrap; align-items:center; gap:10px 12px; max-width:960px; margin:0 auto; }
-.st-titleblock { display:flex; flex-direction:column; min-width:0; margin-right:auto; }
+.st-titleblock { display:flex; flex-direction:column; min-width:0; margin-right:auto; user-select:none; }
 .st-title { margin:0; font-size:20px; line-height:28px; font-weight:500; letter-spacing:-0.01em; }
 .st-intro { margin:2px 0 0; font-size:12px; line-height:18px; color:var(--dsw-alias-label-secondary); max-width:54ch; }
 .st-status { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px; border-radius:13px;
@@ -782,8 +785,9 @@ label.st-exclusion-row { cursor:pointer; }
       return h('div', { className: 'st-page', ref: pageRef, 'data-screen-trail-surface': true },
         h('style', { key: 'style' }, CSS),
         h('header', { className: 'st-head' },
+          h('div', { className: 'st-window-drag', 'data-window-drag': true, 'aria-hidden': true }),
           h('div', { className: 'st-headrow' },
-            h('div', { className: 'st-titleblock' },
+            h('div', { className: 'st-titleblock', 'data-window-drag': true },
               h('h1', { className: 'st-title' }, t('title')),
               h('p', { className: 'st-intro' }, t('intro')),
             ),
@@ -988,6 +992,7 @@ label.st-exclusion-row { cursor:pointer; }
         ),
         preview && h('div', {
           className: 'st-preview',
+          'data-window-drag-exclude': true,
           key: 'preview',
           role: 'dialog',
           'aria-modal': 'true',
