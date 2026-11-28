@@ -53,8 +53,15 @@ window.__ModuleLoader__.load({
       evidence: 'Screenshots',
       observations: 'Capture evidence',
       selfExcluded: 'This recorder page is excluded. Switch to another app or a normal chat to collect work; observing continues in the background.',
-      excludedApps: 'Excluded apps', chooseApp: 'Choose a running app', addApp: 'Add', removeApp: 'Remove',
-      refreshApps: 'Refresh apps', saveApps: 'Save exclusion list', exclusionHint: 'Skip screenshots only when one of these apps is in front. Existing records and analysis are unchanged.',
+      excludedApps: 'App capture exclusions', removeApp: 'Remove',
+      excludedList: 'Excluded', availableApps: 'Running apps', searchApps: 'Search app name or ID',
+      noExcludedApps: 'No apps excluded', noExcludedHint: 'Select apps from the list to skip their screenshots.',
+      noMatchingApps: 'No matching apps', noRunningApps: 'No apps available. Open an app, then refresh.',
+      loadingApps: 'Loading running apps…', appsLoadFailed: 'Could not load running apps',
+      appsUnsaved: 'Unsaved changes · not yet applied', appsSaved: 'Saved · applies to future captures',
+      appsUnchanged: 'Applies to future captures', discardApps: 'Discard changes',
+      savingApps: 'Saving…', appsCount: 'apps excluded', appExcluded: 'Exclude from capture',
+      refreshApps: 'Refresh apps', saveApps: 'Save changes', exclusionHint: 'Skip screenshots when an excluded app is in front. Background windows are not hidden; existing records and analysis are unchanged.',
       excludedNow: 'Skipping front app', saveAppsFailed: 'The exclusion list was not saved.',
       waitingTitle: 'Organising your activity',
       waitingBody: 'Images are collected. The next batch will create or update an activity only when there is meaningful new work.',
@@ -156,8 +163,15 @@ window.__ModuleLoader__.load({
       evidence: '截图依据',
       observations: '采集证据',
       selfExcluded: '纪事自身页面已排除。请切换到其他应用或正常聊天页面，后台会继续采集。',
-      excludedApps: '应用排除名单', chooseApp: '选择正在运行的应用', addApp: '添加', removeApp: '移除',
-      refreshApps: '刷新应用', saveApps: '保存排除名单', exclusionHint: '仅当前台应用在名单中时跳过截图，不处理后台窗口，不影响已有记录与分析。',
+      excludedApps: '应用采集排除', removeApp: '移除',
+      excludedList: '已排除', availableApps: '正在运行的应用', searchApps: '搜索应用名称或标识',
+      noExcludedApps: '尚未排除任何应用', noExcludedHint: '从应用列表勾选，将不再采集其前台画面。',
+      noMatchingApps: '没有匹配的应用', noRunningApps: '暂无可选应用，请先打开应用再刷新。',
+      loadingApps: '正在读取运行中的应用…', appsLoadFailed: '读取应用列表失败',
+      appsUnsaved: '有未保存的更改 · 尚未生效', appsSaved: '已保存 · 对后续采集生效',
+      appsUnchanged: '对后续采集生效', discardApps: '撤销更改',
+      savingApps: '正在保存…', appsCount: '个应用不采集', appExcluded: '不采集此应用',
+      refreshApps: '刷新列表', saveApps: '保存更改', exclusionHint: '这些应用在前台时跳过截图。不会遮挡后台窗口，也不影响已有记录与分析。',
       excludedNow: '已跳过前台应用', saveAppsFailed: '排除名单未保存。',
       waitingTitle: '正在整理活动',
       waitingBody: '已采集画面，等待批量分析。只有出现有意义的新内容才会新增或更新活动。',
@@ -227,7 +241,8 @@ window.__ModuleLoader__.load({
   background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-primary);
   font-size:14px; line-height:1.6; }
 .st-page :focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:2px; }
-.st-head { flex:none; padding:calc(28px + var(--dsh-frame-top-clearance, 0px)) clamp(24px,4vw,48px) 14px;
+/* 展开应用设置时，限制头部高度并允许滚动，避免窄屏下时间线和保存按钮无法访问。 */
+.st-head { flex:none; max-height:70%; overflow:auto; padding:calc(28px + var(--dsh-frame-top-clearance, 0px)) clamp(24px,4vw,48px) 14px;
   border-bottom:0.5px solid var(--dsw-alias-border-l1);
   background:var(--dsw-alias-bg-base); }
 .st-headrow { display:flex; flex-wrap:wrap; align-items:center; gap:10px 12px; max-width:960px; margin:0 auto; }
@@ -330,10 +345,46 @@ window.__ModuleLoader__.load({
 .st-evidence button { width:128px; height:82px; }
 .st-observations { display:flex; flex-direction:column; gap:10px; }
 .st-observations summary { cursor:pointer; color:var(--dsw-alias-label-secondary); font-size:13px; }
-.st-exclusions { width:100%; padding:10px 0; }
-.st-exclusions summary { cursor:pointer; font-size:13px; }
-.st-exclusion-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:8px; }
-.st-exclusion-row code { font-size:11px; overflow-wrap:anywhere; }
+.st-exclusions { display:block; box-sizing:border-box; max-width:960px; margin:12px auto 0;
+  border:1px solid var(--dsw-alias-border-l1); border-radius:14px; background:var(--dsw-alias-bg-layer-1); }
+.st-exclusions summary { display:flex; align-items:center; gap:10px; cursor:pointer; padding:12px 16px;
+  font-size:13px; list-style:none; }
+.st-exclusions summary::-webkit-details-marker { display:none; }
+.st-exclusions summary::after { content:'＋'; margin-left:auto; color:var(--dsw-alias-label-secondary); }
+.st-exclusions[open] summary::after { content:'−'; }
+.st-exclusions summary strong { font-weight:500; }
+.st-exclusion-count { font-size:12px; color:var(--dsw-alias-label-secondary); }
+.st-exclusion-dirty { color:var(--dsw-alias-state-warn-primary); font-size:12px; }
+.st-exclusion-content { border-top:1px solid var(--dsw-alias-border-l1); padding:14px 16px; }
+.st-exclusion-content > .st-note { margin:0 0 12px; }
+.st-exclusion-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; }
+.st-exclusion-section { min-width:0; }
+.st-exclusion-section h3 { margin:0 0 8px; font-size:12px; font-weight:500; color:var(--dsw-alias-label-secondary); }
+.st-exclusion-tools { display:flex; gap:8px; margin-bottom:8px; }
+.st-exclusion-search { box-sizing:border-box; min-width:0; width:100%; height:32px; padding:0 10px;
+  border:1px solid var(--dsw-alias-border-l1); border-radius:8px; font:inherit; font-size:12px;
+  background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-primary); }
+.st-exclusion-list { max-height:208px; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.st-exclusion-row { display:flex; align-items:center; gap:10px; padding:9px 4px;
+  border-bottom:1px solid var(--dsw-alias-border-l1); }
+label.st-exclusion-row { cursor:pointer; }
+.st-exclusion-row input { flex:none; width:16px; height:16px; accent-color:var(--dsw-alias-brand-primary); }
+.st-exclusion-identity { display:flex; flex:1; flex-direction:column; min-width:0; line-height:1.5; }
+.st-exclusion-identity > span { font-size:13px; overflow-wrap:anywhere; }
+.st-exclusion-identity code { font-size:11px; color:var(--dsw-alias-label-secondary); overflow-wrap:anywhere; }
+.st-exclusion-row .st-link { flex:none; padding:4px; }
+.st-exclusion-empty { padding:20px 8px; color:var(--dsw-alias-label-secondary); font-size:12px; }
+.st-exclusion-empty p { margin:0 0 4px; }
+.st-exclusion-footer { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:14px; padding-top:12px;
+  border-top:1px solid var(--dsw-alias-border-l1); }
+.st-exclusion-footer [role="status"] { flex:1; min-width:160px; font-size:12px; color:var(--dsw-alias-label-secondary); }
+.st-exclusion-content .st-error { margin-top:8px; }
+@media (max-width:600px) {
+  .st-exclusion-grid { grid-template-columns:minmax(0,1fr); }
+  .st-exclusion-list { max-height:160px; }
+  .st-exclusions summary { flex-wrap:wrap; }
+  .st-exclusion-footer [role="status"] { flex-basis:100%; }
+}
 @media (max-width:767px) {
   .st-head { padding-inline:20px; }
   .st-inner { padding-inline:20px; }
@@ -478,41 +529,90 @@ window.__ModuleLoader__.load({
       const saved = JSON.stringify(state.excludedApps || [])
       const [ids, setIds] = React.useState<string[]>(state.excludedApps || [])
       const [apps, setApps] = React.useState<Array<{ bundleId: string; name: string }>>([])
-      const [selected, setSelected] = React.useState('')
-      const [error, setError] = React.useState<string | null>(null)
+      const [query, setQuery] = React.useState('')
+      const [loadError, setLoadError] = React.useState<string | null>(null)
       const [refresh, setRefresh] = React.useState(0)
       const [opened, setOpened] = React.useState(false)
+      const [loading, setLoading] = React.useState(false)
+      const [saving, setSaving] = React.useState(false)
+      const [saveError, setSaveError] = React.useState<string | null>(null)
+      const [didSave, setDidSave] = React.useState(false)
+      // 名单持久化的是应用 ID；当前页面保留已读名称，应用退出后仍可辨认。
+      const names = React.useRef(new Map<string, string>())
       React.useEffect(() => { setIds(JSON.parse(saved)) }, [saved])
       React.useEffect(() => {
         if (!opened) return undefined
         const controller = new AbortController()
-        setError(null)
+        setLoading(true); setLoadError(null)
         void (async () => {
           try {
             const response = await fetch(api('applications'), { signal: controller.signal, cache: 'no-store' })
             const value = await response.json()
             if (!response.ok || !value.ok) throw new Error(value.error || `HTTP ${response.status}`)
-            if (!controller.signal.aborted) setApps(value.applications)
-          } catch (cause) { if (!controller.signal.aborted) setError(String(cause.message || cause)) }
+            if (!controller.signal.aborted) {
+              value.applications.forEach((app) => names.current.set(app.bundleId, app.name))
+              setApps(value.applications)
+            }
+          } catch (cause) { if (!controller.signal.aborted) setLoadError(String(cause.message || cause)) }
+          finally { if (!controller.signal.aborted) setLoading(false) }
         })()
         return () => controller.abort()
       }, [opened, refresh])
-      return h('details', { className: 'st-headrow st-exclusions', onToggle: (event) => setOpened(event.currentTarget.open) },
-        h('summary', null, `${t('excludedApps')} (${ids.length})`),
-        h('p', { className: 'st-note' }, t('exclusionHint')),
-        ids.map((id) => h('div', { className: 'st-exclusion-row', key: id },
-          h('span', null, apps.find((app) => app.bundleId === id)?.name || id), h('code', null, id),
-          h('button', { className: 'st-link muted', type: 'button', disabled: pending, onClick: () => setIds(ids.filter((item) => item !== id)) }, t('removeApp')))),
-        h('div', { className: 'st-exclusion-row' },
-          h('select', { className: 'st-select', value: selected, 'aria-label': t('chooseApp'), disabled: pending,
-            onChange: (event) => setSelected(event.target.value) },
-            h('option', { value: '' }, t('chooseApp')),
-            apps.filter((app) => !ids.includes(app.bundleId)).map((app) => h('option', { key: app.bundleId, value: app.bundleId }, app.name))),
-          h('button', { className: 'st-btn', type: 'button', disabled: pending || !selected || ids.includes(selected), onClick: () => { setIds([...ids, selected]); setSelected('') } }, t('addApp')),
-          h('button', { className: 'st-btn ghost', type: 'button', disabled: pending, onClick: () => setRefresh((value) => value + 1) }, t('refreshApps')),
-          h('button', { className: 'st-btn', type: 'button', disabled: pending || JSON.stringify(ids) === saved,
-            onClick: async () => { const next = await act('setExcludedApps', { excludedApps: ids }); setError(next ? null : t('saveAppsFailed')) } }, t('saveApps'))),
-        error && h('div', { className: 'st-error', role: 'alert' }, error))
+      // 比较集合而非顺序：移除后重新勾选同一应用不算未保存更改。
+      const savedIds: string[] = JSON.parse(saved)
+      const dirty = ids.length !== savedIds.length || ids.some((id) => !savedIds.includes(id))
+      const locked = pending || saving
+      const change = (next: string[]) => { setIds(next); setSaveError(null); setDidSave(false) }
+      const search = query.trim().toLocaleLowerCase()
+      const matches = apps.filter((app) => `${app.name} ${app.bundleId}`.toLocaleLowerCase().includes(search))
+        .sort((a, b) => a.name.localeCompare(b.name) || a.bundleId.localeCompare(b.bundleId))
+      const identity = (id: string, name?: string) => h('span', { className: 'st-exclusion-identity' },
+        h('span', null, name || names.current.get(id) || id),
+        (name || names.current.get(id)) && h('code', null, id))
+      return h('details', { className: 'st-exclusions', onToggle: (event) => setOpened(event.currentTarget.open) },
+        h('summary', null, h('strong', null, t('excludedApps')),
+          h('span', { className: 'st-exclusion-count' }, `${savedIds.length} ${t('appsCount')}`),
+          dirty && h('span', { className: 'st-exclusion-dirty' }, t('appsUnsaved'))),
+        h('div', { className: 'st-exclusion-content' },
+          h('p', { className: 'st-note' }, t('exclusionHint')),
+          h('div', { className: 'st-exclusion-grid' },
+            h('section', { className: 'st-exclusion-section', 'aria-label': t('excludedList') },
+              h('h3', null, `${t('excludedList')} (${ids.length})`),
+              h('div', { className: 'st-exclusion-list' }, ids.length ? ids.map((id) =>
+                h('div', { className: 'st-exclusion-row', key: id }, identity(id),
+                  h('button', { className: 'st-link muted', type: 'button', disabled: locked,
+                    'aria-label': `${t('removeApp')} ${names.current.get(id) || id}`,
+                    onClick: () => change(ids.filter((item) => item !== id)) }, t('removeApp')))) :
+                h('div', { className: 'st-exclusion-empty' }, h('p', null, t('noExcludedApps')), h('p', null, t('noExcludedHint'))))),
+            h('section', { className: 'st-exclusion-section', 'aria-label': t('availableApps') },
+              h('h3', null, t('availableApps')),
+              h('div', { className: 'st-exclusion-tools' },
+                h('input', { type: 'search', className: 'st-exclusion-search', value: query, placeholder: t('searchApps'),
+                  'aria-label': t('searchApps'), onChange: (event) => setQuery(event.target.value) }),
+                h('button', { className: 'st-btn ghost', type: 'button', disabled: loading,
+                  onClick: () => setRefresh((value) => value + 1) }, t('refreshApps'))),
+              loading ? h('div', { className: 'st-exclusion-empty', role: 'status' }, t('loadingApps')) :
+              loadError ? h('div', { className: 'st-error', role: 'alert' }, `${t('appsLoadFailed')}: ${loadError}`) :
+              h('div', { className: 'st-exclusion-list' }, matches.length ? matches.map((app) =>
+                h('label', { className: 'st-exclusion-row', key: app.bundleId },
+                  h('input', { type: 'checkbox', checked: ids.includes(app.bundleId), disabled: locked,
+                    'aria-label': `${t('appExcluded')}: ${app.name} (${app.bundleId})`,
+                    onChange: (event) => change(event.target.checked ? [...ids, app.bundleId] : ids.filter((id) => id !== app.bundleId)) }),
+                  identity(app.bundleId, app.name))) : h('div', { className: 'st-exclusion-empty' }, t(search ? 'noMatchingApps' : 'noRunningApps'))))),
+          h('div', { className: 'st-exclusion-footer' },
+            h('span', { role: 'status', 'aria-live': 'polite' }, t(dirty ? 'appsUnsaved' : didSave ? 'appsSaved' : 'appsUnchanged')),
+            h('button', { className: 'st-btn ghost', type: 'button', disabled: locked || !dirty,
+              onClick: () => change(savedIds) }, t('discardApps')),
+            h('button', { className: 'st-btn primary', type: 'button', disabled: locked || !dirty,
+              onClick: async () => {
+                setSaving(true); setSaveError(null)
+                try {
+                  const next = await act('setExcludedApps', { excludedApps: ids })
+                  if (next) { setIds(next.excludedApps); setDidSave(true) }
+                  else setSaveError(t('saveAppsFailed'))
+                } finally { setSaving(false) }
+              } }, t(saving ? 'savingApps' : 'saveApps'))),
+          saveError && h('div', { className: 'st-error', role: 'alert' }, saveError)))
     }
 
     function Panel(props) {

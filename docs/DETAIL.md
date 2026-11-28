@@ -20,7 +20,7 @@ The main list shows goals with expandable phase details and evidence. The model 
 
 ## Application Exclusion List
 
-Open Excluded apps in the panel, choose a running application, add it and save. Refresh apps after opening an application that is missing. Settings persist as bundle IDs in SQLite settings.excludedApps; the default is empty and an initial excludedApps configuration is also supported. Listing applications reads identities only, without recording the screen or asking for recording permission.
+Open App capture exclusions in the panel, search and check running applications, then select Save changes. Review or remove exclusions on the left. Unsaved changes are marked and can be discarded. Refresh apps after opening an application that is missing. Settings persist as bundle IDs in SQLite settings.excludedApps; the default is empty and an initial excludedApps configuration is also supported. Listing applications reads identities only, without recording the screen or asking for recording permission.
 
 Only the native sampling layer checks the list. A matching foreground app skips JPEG creation and reports excluded/app-list; idle samples follow the same rule. Background windows are not filtered. Updates travel over the capture process control channel without restarting capture, cancelling analysis, clearing existing candidates/events or changing sessions. There is no second list check in the backend or model-input path. Removing an app and saving allows subsequent captures again.
 
