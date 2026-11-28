@@ -53,6 +53,9 @@ window.__ModuleLoader__.load({
       evidence: 'Screenshots',
       observations: 'Capture evidence',
       selfExcluded: 'This recorder page is excluded. Switch to another app or a normal chat to collect work; observing continues in the background.',
+      excludedApps: 'Excluded apps', chooseApp: 'Choose a running app', addApp: 'Add', removeApp: 'Remove',
+      refreshApps: 'Refresh apps', saveApps: 'Save exclusion list', exclusionHint: 'Skip screenshots only when one of these apps is in front. Existing records and analysis are unchanged.',
+      excludedNow: 'Skipping front app', saveAppsFailed: 'The exclusion list was not saved.',
       waitingTitle: 'Organising your activity',
       waitingBody: 'Images are collected. The next batch will create or update an activity only when there is meaningful new work.',
       evidenceAnalysed: 'Analysed; a new activity is not always needed.',
@@ -153,6 +156,9 @@ window.__ModuleLoader__.load({
       evidence: '截图依据',
       observations: '采集证据',
       selfExcluded: '纪事自身页面已排除。请切换到其他应用或正常聊天页面，后台会继续采集。',
+      excludedApps: '应用排除名单', chooseApp: '选择正在运行的应用', addApp: '添加', removeApp: '移除',
+      refreshApps: '刷新应用', saveApps: '保存排除名单', exclusionHint: '仅当前台应用在名单中时跳过截图，不处理后台窗口，不影响已有记录与分析。',
+      excludedNow: '已跳过前台应用', saveAppsFailed: '排除名单未保存。',
       waitingTitle: '正在整理活动',
       waitingBody: '已采集画面，等待批量分析。只有出现有意义的新内容才会新增或更新活动。',
       evidenceAnalysed: '已分析，不一定新增活动。',
@@ -324,6 +330,10 @@ window.__ModuleLoader__.load({
 .st-evidence button { width:128px; height:82px; }
 .st-observations { display:flex; flex-direction:column; gap:10px; }
 .st-observations summary { cursor:pointer; color:var(--dsw-alias-label-secondary); font-size:13px; }
+.st-exclusions { width:100%; padding:10px 0; }
+.st-exclusions summary { cursor:pointer; font-size:13px; }
+.st-exclusion-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.st-exclusion-row code { font-size:11px; overflow-wrap:anywhere; }
 @media (max-width:767px) {
   .st-head { padding-inline:20px; }
   .st-inner { padding-inline:20px; }
@@ -462,6 +472,47 @@ window.__ModuleLoader__.load({
         catalogError && h('div', { className: 'st-error', role: 'alert' }, catalogError),
         error && h('div', { className: 'st-error', role: 'alert' }, error),
       )
+    }
+
+    function ExclusionSettings({ state, pending, act, t }) {
+      const saved = JSON.stringify(state.excludedApps || [])
+      const [ids, setIds] = React.useState<string[]>(state.excludedApps || [])
+      const [apps, setApps] = React.useState<Array<{ bundleId: string; name: string }>>([])
+      const [selected, setSelected] = React.useState('')
+      const [error, setError] = React.useState<string | null>(null)
+      const [refresh, setRefresh] = React.useState(0)
+      const [opened, setOpened] = React.useState(false)
+      React.useEffect(() => { setIds(JSON.parse(saved)) }, [saved])
+      React.useEffect(() => {
+        if (!opened) return undefined
+        const controller = new AbortController()
+        setError(null)
+        void (async () => {
+          try {
+            const response = await fetch(api('applications'), { signal: controller.signal, cache: 'no-store' })
+            const value = await response.json()
+            if (!response.ok || !value.ok) throw new Error(value.error || `HTTP ${response.status}`)
+            if (!controller.signal.aborted) setApps(value.applications)
+          } catch (cause) { if (!controller.signal.aborted) setError(String(cause.message || cause)) }
+        })()
+        return () => controller.abort()
+      }, [opened, refresh])
+      return h('details', { className: 'st-headrow st-exclusions', onToggle: (event) => setOpened(event.currentTarget.open) },
+        h('summary', null, `${t('excludedApps')} (${ids.length})`),
+        h('p', { className: 'st-note' }, t('exclusionHint')),
+        ids.map((id) => h('div', { className: 'st-exclusion-row', key: id },
+          h('span', null, apps.find((app) => app.bundleId === id)?.name || id), h('code', null, id),
+          h('button', { className: 'st-link muted', type: 'button', disabled: pending, onClick: () => setIds(ids.filter((item) => item !== id)) }, t('removeApp')))),
+        h('div', { className: 'st-exclusion-row' },
+          h('select', { className: 'st-select', value: selected, 'aria-label': t('chooseApp'), disabled: pending,
+            onChange: (event) => setSelected(event.target.value) },
+            h('option', { value: '' }, t('chooseApp')),
+            apps.filter((app) => !ids.includes(app.bundleId)).map((app) => h('option', { key: app.bundleId, value: app.bundleId }, app.name))),
+          h('button', { className: 'st-btn', type: 'button', disabled: pending || !selected || ids.includes(selected), onClick: () => { setIds([...ids, selected]); setSelected('') } }, t('addApp')),
+          h('button', { className: 'st-btn ghost', type: 'button', disabled: pending, onClick: () => setRefresh((value) => value + 1) }, t('refreshApps')),
+          h('button', { className: 'st-btn', type: 'button', disabled: pending || JSON.stringify(ids) === saved,
+            onClick: async () => { const next = await act('setExcludedApps', { excludedApps: ids }); setError(next ? null : t('saveAppsFailed')) } }, t('saveApps'))),
+        error && h('div', { className: 'st-error', role: 'alert' }, error))
     }
 
     function Panel(props) {
@@ -702,6 +753,7 @@ window.__ModuleLoader__.load({
               }, t('clear'))),
           ),
           state?.ready && h(ModelSettings, { state, pending, act, t }),
+          state?.ready && h(ExclusionSettings, { state, pending, act, t }),
           state && h('div', { className: 'st-stats' },
             h('span', null, `${t('sampling')}: ${sampleIntervalSec} ${t('seconds')}`),
             h('span', null, `${t('samples')}: ${state.captures || 0}`),
@@ -743,6 +795,7 @@ window.__ModuleLoader__.load({
             h('h2', { className: 'st-dayheading' }, h('span', null, selectedDate),
               h('span', null, `${t('activities')}: ${eventPage?.date === selectedDate ? eventPage.total : '—'}`)),
             state && running && state.selfExcluded && h('section', { className: 'st-banner', role: 'status' }, h('p', null, t('selfExcluded'))),
+            state && running && state.excludedApp && h('section', { className: 'st-banner', role: 'status' }, h('p', null, `${t('excludedNow')}: ${state.excludedApp}`)),
             state && state.capturePaused && h('section', { className: 'st-banner', role: 'status' },
               h('h2', null, t('backlogTitle')),
               h('p', null, `${t('queued')}: ${state.unfinishedCount} / ${state.pendingCapacity}. ${t('backlogBody')}: ${state.captureResumeAt}`),

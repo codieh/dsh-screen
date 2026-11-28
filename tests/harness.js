@@ -269,6 +269,7 @@ export async function createHost({ hold = false, reply, toolScript, corrupt = fa
       if (history) store.save({ records: history.records, events: history.activities || [], settings: {
         legacyResetPending: false, analysisSessionId: history.analysisSessionId ?? null,
         analysisRetry: history.analysisRetry ?? null,
+        ...(history.excludedApps ? { excludedApps: history.excludedApps } : {}),
         ...(history.sampleIntervalSec !== undefined ? { sampleIntervalSec: history.sampleIntervalSec } : {}),
         ...(history.analysisWindowSec !== undefined ? { analysisWindowSec: history.analysisWindowSec } : {}),
         ...(history.modelSettings ? { modelSettings: history.modelSettings } : {}),
@@ -279,6 +280,7 @@ export async function createHost({ hold = false, reply, toolScript, corrupt = fa
           analysisSessionId: store.setting('analysisSessionId') ?? null, sampleIntervalSec: store.setting('sampleIntervalSec'),
           analysisWindowSec: store.setting('analysisWindowSec'),
           analysisRetry: store.setting('analysisRetry'),
+          excludedApps: store.setting('excludedApps'),
           ...(store.setting('modelSettings') ? { modelSettings: store.setting('modelSettings') } : {}) }
         close()
       }
@@ -288,20 +290,29 @@ export async function createHost({ hold = false, reply, toolScript, corrupt = fa
     setTimer: (fn, ms) => { const id = ++timerSeq; timers.set(id, { at: now + ms, fn }); return id }, clearTimer: (id) => timers.delete(id),
     run: async (command, args) => { commands.push({ command, args }); return '' },
     createCapture: (options) => {
-      source = { state: 'stopped',
+      const excluded = () => source.excludedApps.includes(currentContext.bundleId)
+      const emit = () => {
+        // 模拟原生采集协议，不在后端测试桩增加第二次过滤。
+        if (excluded()) options.onPresence({ type: 'excluded', reason: 'app-list', at: now, context: currentContext })
+        else options.onFrame(makeFrame(screenValue, currentContext, now))
+      }
+      source = { state: 'stopped', excludedApps: options.excludedApps || [],
+        binary: async () => '/fake/capture',
+        setExcludedApps: async (apps) => { source.excludedApps = [...apps] },
         start: async () => {
           if (captureGate) { const wait = captureGate; captureGate = null; await wait }
           if (captureError) { source.state = 'failed'; throw new Error(captureError) }
-          source.state = 'ready'; options.onFrame(makeFrame(screenValue, currentContext, now))
+          source.state = 'ready'; emit()
         },
         stop: () => { if (source.state !== 'failed') source.state = 'stopped' },
         once: async () => {
           if (captureError) throw new Error(captureError)
+          if (excluded()) throw Object.assign(new Error('当前应用在排除名单中，不进行截图'), { code: 'APP_EXCLUDED' })
           if (currentContext.title.includes('[dsh-screen-trail]')) throw new Error('纪事自身页面已排除')
           return makeFrame(screenValue, currentContext, now)
         },
-        emit: () => { if (source.state === 'ready') options.onFrame(makeFrame(screenValue, currentContext, now)) },
-        presence: (type = 'idle') => options.onPresence({ type, at: now, context: currentContext }),
+        emit: () => { if (source.state === 'ready') emit() },
+        presence: (type = 'idle') => options.onPresence({ type: excluded() ? 'excluded' : type, ...(excluded() ? { reason: 'app-list' } : {}), at: now, context: currentContext }),
         lifecycle: (type) => { source.state = type === 'ready' ? 'ready' : 'waiting'; options.onPresence({ type, at: now, reason: 'test-screen-event' }) },
         fail: (error = new Error('native connection interrupted')) => { source.state = 'failed'; options.onError(error) },
       }

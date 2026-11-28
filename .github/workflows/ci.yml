@@ -70,6 +70,7 @@ jobs:
           "$RUNNER_TEMP/screen-trail-capture" --self-test
           "$RUNNER_TEMP/screen-trail-capture" --self-test-screen-events
           "$RUNNER_TEMP/screen-trail-capture" --self-test-screen-check
+          "$RUNNER_TEMP/screen-trail-capture" --self-test-exclusions
 
       - name: Create installable package
         run: |

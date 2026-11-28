@@ -12,6 +12,7 @@ export interface ActivityAnalysis { goal?: string; activity: string; summary: st
 export interface Activity extends Evidence { coverObservationId?: string; evidence: Evidence[]; analysis: ActivityAnalysis; reason: string; analysisStatus?: AnalysisStatus; analysisError?: string | null }
 export type AnalysisStatus = Observation['analysisStatus']
 export interface PluginConfig {
+  excludedApps?: string[]
   sampleIntervalSec?: number; analysisWindowSec?: number; analysisMaxTokens?: number; retention?: number
   maxDimension?: number; analysisReasoningEffort?: string; provider?: string; model?: string; locale?: string
   autoStart?: boolean; eventsEnabled?: boolean; analysisIntervalSec?: number
@@ -25,6 +26,7 @@ export type StreamChunk =
   | { type: 'usage'; usage: TokenUsage }
   | { type: 'finish'; reason: FinishReason }
 export interface CaptureOptions {
+  excludedApps?: string[]
   root: string; maxDimension?: number; sampleIntervalSec?: number
   onFrame: (frame: CaptureFrame) => void; onPresence: (message: Presence) => void; onError: (error: TrailError) => void
   log: (event: string, detail: Record<string, unknown>) => void
@@ -41,6 +43,7 @@ export type Presence =
   | { type: 'idle' | 'excluded'; at: number; context: WindowContext; reason?: string }
   | { type: 'ready' | 'waiting' | 'wake'; at: number; reason?: string }
 export interface CaptureController {
+  setExcludedApps(apps: string[]): Promise<void>; binary(): Promise<string>
   state: string; sampleIntervalSec?: number
   start(options?: { confirmFrame?: boolean }): Promise<void>; stop(): void; once(): Promise<CaptureFrame>
 }
@@ -48,6 +51,7 @@ export interface ModelSettings { provider: string; model: string; reasoningEffor
 export interface AnalysisRetry { ids: string[]; selectedIds: string[]; attempt: number; at: number }
 export interface StoreOptions { now?: () => number; log?: (event: string, details?: Record<string, unknown>) => void }
 export interface Settings {
+  excludedApps: string[]
   legacyResetPending: boolean; journalRevision: number; sampleIntervalSec: number; analysisWindowSec: number;
   analysisSessionId: string | null; analysisRetry: AnalysisRetry | null; modelSettings: ModelSettings
 }
@@ -87,12 +91,14 @@ export interface Diagnostic extends Record<string, unknown> {
   requestId: string; outcome: string; diagnosticFile?: string; maxTokens?: number; finish?: FinishReason | null; usage?: TokenUsage | null
 }
 export interface TrailStatus {
+  excludedApp: string | null
   permission: string; lastError: string | null; captures: number; keyframes: number; analyses: number; modelCalls: number; reusedImages: number;
   extended: number; skipped: number; excluded: number; coalesced: number; ignored: number; selfExcluded: boolean;
   lastCaptureAt: number | null; lastAnalysisAt: number | null; selection: {provider: string; model: string} | null; lastAnalysis: Diagnostic | null
 }
 export interface ModelObservation { number: number; at: string; lastSeenAt: string; context: Omit<WindowContext, 'bundleId'>; trigger?: string }
 export interface ResolvedConfig {
+  excludedApps: string[]
   sampleIntervalSec: number; analysisWindowSec: number; analysisMaxTokens: number
   retention: number; maxDimension: number; analysisReasoningEffort?: string
   provider: string; model: string; locale: string

@@ -80,6 +80,15 @@ test('model settings form provides model, reasoning and explicit save controls',
   assert.ok(nodes.some((node) => node.type === 'button' && text(node) === '保存模型设置'))
 })
 
+test('exclusion settings support choosing, removing and saving apps and distinguish exclusion from self-surface', () => {
+  const tree = renderPanel({ ready: true, running: true, excludedApp: 'Private', excludedApps: ['test.private'], records: [], observations: [] })
+  const component = allNodes(tree).find((node) => node.type?.name === 'ExclusionSettings')
+  const form = component.type(component.props)
+  for (const expected of ['应用排除名单', '选择正在运行的应用', '添加', '移除', '保存排除名单', 'test.private']) assert.ok(text(form).includes(expected), expected)
+  assert.ok(text(tree).includes('已跳过前台应用: Private'))
+  assert.ok(!text(tree).includes('纪事自身页面已排除。请切换'))
+})
+
 test('panel shows observation, analysis, queue counts and keyframe reasons', () => {
   const tree = renderPanel({
     ready: true, running: true, busy: true, sampling: false, analyzing: true,

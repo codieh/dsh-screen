@@ -28,6 +28,10 @@ function integer(name: string, value: unknown, initial: number, min: number, max
   if (!Number.isSafeInteger(Number(value)) || Number(value) < min || Number(value) > max) throw new Error(`${name} must be an integer between ${min} and ${max}`)
   return Number(value)
 }
+function excludedApps(value: unknown): string[] {
+  if (!Array.isArray(value) || value.some((id) => typeof id !== 'string' || !id.trim())) throw new Error('excludedApps must be an array of non-empty application IDs')
+  return [...new Set(value.map((id: string) => id.trim()))]
+}
 const prompt = `Write a useful personal activity journal, not a browsing history or a caption for each screenshot.
 Use this Harness conversation and the new observations to decide what is worth remembering and how to group, continue, merge or omit it. Do not force a goal or event for every page. Returning to the same work can remain one event; a shared app alone does not establish a shared goal.
 Visibility does not establish reading, understanding or completion. Describe only supported behavior, not the contents of a page as something the user has done. Duration is context, not an eligibility threshold; one image can represent sustained viewing, and a brief moment can still matter. Omit observations that do not support a useful activity, and return {"activities":[]} when nothing merits a record.
@@ -157,7 +161,7 @@ export class ScreenTrail {
     this.root = path.join(runtime.home || os.homedir(), '.dsh', 'screen-trail')
     this.shots = path.join(this.root, 'shots'); this.legacyStateFile = path.join(this.root, 'state.json'); this.databaseFile = path.join(this.root, 'journal.sqlite'); this.diagnosticsDir = path.join(this.root, 'diagnostics')
     this.createStore = runtime.createStore || ((file, options) => new JournalStore(file, options))
-    this.settings = { sampleIntervalSec: integer('sampleIntervalSec', config.sampleIntervalSec, 5, 1, Number.MAX_SAFE_INTEGER), analysisWindowSec: integer('analysisWindowSec', config.analysisWindowSec, 300, 15, 300),
+    this.settings = { excludedApps: excludedApps(config.excludedApps ?? []), sampleIntervalSec: integer('sampleIntervalSec', config.sampleIntervalSec, 5, 1, Number.MAX_SAFE_INTEGER), analysisWindowSec: integer('analysisWindowSec', config.analysisWindowSec, 300, 15, 300),
       analysisMaxTokens: integer('analysisMaxTokens', config.analysisMaxTokens, 16384, 1024, 131072), retention: integer('retention', config.retention, 80, 6, 500),
       maxDimension: integer('maxDimension', config.maxDimension, 1600, 480, 4096), analysisReasoningEffort: config.analysisReasoningEffort,
       provider: config.provider || '', model: config.model || '', locale: config.locale || 'auto' }
@@ -174,8 +178,8 @@ export class ScreenTrail {
     this.captureRetryTimer = null; this.captureFailures = 0; this.captureRetryAt = null; this.analysisRetry = null
     this.capturePaused = false; this.capturePauseReason = null; this.lastPersistAt = 0
     this.status = { permission: 'unknown', lastError: null, captures: 0, keyframes: 0, analyses: 0, modelCalls: 0, reusedImages: 0, extended: 0,
-      skipped: 0, excluded: 0, coalesced: 0, ignored: 0, selfExcluded: false, lastCaptureAt: null, lastAnalysisAt: null, selection: null, lastAnalysis: null }
-    this.captureSource = (runtime.createCapture || ((options) => new MacCapture(options)))({ root: this.root, maxDimension: this.settings.maxDimension, sampleIntervalSec: this.settings.sampleIntervalSec,
+      skipped: 0, excluded: 0, coalesced: 0, ignored: 0, selfExcluded: false, excludedApp: null, lastCaptureAt: null, lastAnalysisAt: null, selection: null, lastAnalysis: null }
+    this.captureSource = (runtime.createCapture || ((options) => new MacCapture(options)))({ root: this.root, maxDimension: this.settings.maxDimension, sampleIntervalSec: this.settings.sampleIntervalSec, excludedApps: this.settings.excludedApps,
       log: (event, data) => this.log(event, data), onFrame: (frame) => {
         void this.enqueue(frame).then((result) => { if (!result?.cancelled) this.confirmCapture() }).catch((error) => this.captureFailed('capture', error))
       }, onPresence: (message) => this.presence(message), onError: (error) => this.captureFailed('capture.native', error) })
@@ -244,6 +248,8 @@ export class ScreenTrail {
     this.store = this.createStore(this.databaseFile, { now: this.now, log: (event, details) => this.log(event, details) })
     await this.io.chmod(this.databaseFile, 0o600)
     if (this.store.setting('legacyResetPending')) await this.resetLegacyHistory()
+    this.settings.excludedApps = excludedApps(this.store.setting('excludedApps') ?? this.settings.excludedApps)
+    await this.captureSource.setExcludedApps(this.settings.excludedApps)
     const interval = this.store.setting('sampleIntervalSec')
     if (interval !== undefined) this.settings.sampleIntervalSec = integer('sampleIntervalSec', interval, 5, 1, Number.MAX_SAFE_INTEGER)
     const window = this.store.setting('analysisWindowSec')
@@ -297,7 +303,7 @@ export class ScreenTrail {
     this.writes = operation.catch((error) => this.fail('state.write', error, true)); return operation
   }
   persistedSettings(): Partial<Settings> {
-    return { analysisSessionId: this.analysisSessionId, analysisRetry: this.analysisRetry, sampleIntervalSec: this.settings.sampleIntervalSec, analysisWindowSec: this.settings.analysisWindowSec,
+    return { excludedApps: this.settings.excludedApps, analysisSessionId: this.analysisSessionId, analysisRetry: this.analysisRetry, sampleIntervalSec: this.settings.sampleIntervalSec, analysisWindowSec: this.settings.analysisWindowSec,
       ...(this.hasModelSettings ? { modelSettings: this.modelSettings() } : {}) }
   }
   modelSettings(): ModelSettings {
@@ -305,6 +311,22 @@ export class ScreenTrail {
     const configured = Boolean(this.settings.provider || this.settings.model)
     return { provider: configured ? this.settings.provider || host?.provider || '' : '', model: configured ? this.settings.model || host?.model || '' : '',
       reasoningEffort: this.settings.analysisReasoningEffort ?? null }
+  }
+  async listApplications(): Promise<{ ok: true; applications: Array<{ bundleId: string; name: string }> }> {
+    const result = JSON.parse(String(await this.run(await this.captureSource.binary(), ['--list-apps'])))
+    if (!Array.isArray(result.applications) || result.applications.some((app) => typeof app.bundleId !== 'string' || !app.bundleId || typeof app.name !== 'string')) throw new Error('invalid native application list')
+    return { ok: true, applications: result.applications }
+  }
+  async setExcludedApps(value: unknown): Promise<void> {
+    const apps = excludedApps(value)
+    const operation = this.writes.then(async () => {
+      this.store.save({ settings: { excludedApps: apps } })
+      this.settings.excludedApps = apps
+      await this.captureSource.setExcludedApps(apps)
+      this.log('capture.exclusions_changed', { count: apps.length })
+    })
+    this.writes = operation.catch((error) => this.fail('exclusions.save', error))
+    return operation
   }
   validateModelSettings(value: ModelSettings): ModelSettings {
     if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.provider !== 'string' || typeof value.model !== 'string'
@@ -501,17 +523,19 @@ export class ScreenTrail {
     if (['idle', 'excluded'].includes(message.type)) this.confirmCapture()
     if (message.type === 'waiting' || message.type === 'ready') {
       // 亮屏后的同一画面是一次新的观察，不能把熄屏时间算作旧画面的连续停留。
-      this.selector.reset(); this.status.selfExcluded = false
+      this.selector.reset(); this.status.selfExcluded = false; this.status.excludedApp = null
       if (message.type === 'ready') this.status.permission = 'granted'
       this.log(`capture.screen_${message.type}`, { reason: message.reason, at: message.at })
       return
     }
     if (message.type === 'excluded' || message.context.title?.includes(SURFACE_MARKER)) {
-      this.status.excluded += 1; this.status.selfExcluded = true; this.selector.reset()
-      if (this.status.excluded === 1 || this.status.excluded % 30 === 0) this.log('capture.excluded', { reason: 'self-surface', count: this.status.excluded })
+      this.status.excluded += 1; this.status.selfExcluded = message.reason !== 'app-list'
+      this.status.excludedApp = message.reason === 'app-list' ? message.context.app || message.context.bundleId : null
+      this.selector.reset()
+      if (this.status.excluded === 1 || this.status.excluded % 30 === 0) this.log('capture.excluded', { reason: message.reason || 'self-surface', count: this.status.excluded })
       return
     }
-    this.status.selfExcluded = false
+    this.status.selfExcluded = false; this.status.excludedApp = null
     const last = this.records[0]
     if (last && this.selector.key === last.imageId && contextKey(last.context) === contextKey(message.context)) void this.extend(last, message.at).catch((error) => this.fail('capture.extend', error, true))
   }
@@ -559,7 +583,7 @@ export class ScreenTrail {
   async capture(job: CaptureJob): Promise<CaptureOutcome> {
     if (this.unfinishedCount() >= this.pendingCapacity()) { this.holdCapture(); this.pumpAnalysis(); return { cancelled: true } }
     const frame = job.frame
-    this.status.captures += 1; this.status.lastCaptureAt = frame.at; this.status.selfExcluded = false
+    this.status.captures += 1; this.status.lastCaptureAt = frame.at; this.status.selfExcluded = false; this.status.excludedApp = null
     const decision = this.selector.consider(frame.thumbnail, frame.imageId, contextKey(frame.context), job.manual)
     this.log('frame.checked', { imageId: frame.imageId, at: frame.at, decision: decision.kind, reason: decision.reason, score: decision.score })
     const last = this.records[0]
@@ -1019,7 +1043,7 @@ export class ScreenTrail {
     catch (error) { this.fail('history.clear', error, true); throw error }
     this.records = []; this.analysisRetry = null; this.selector.reset(); this.lastModelCallAt = null
     await this.persist(); await this.collectImages(); await this.io.rm(this.diagnosticsDir, { recursive: true, force: true })
-    this.status.lastAnalysis = null; this.status.lastError = null; this.status.selfExcluded = false
+    this.status.lastAnalysis = null; this.status.lastError = null; this.status.selfExcluded = false; this.status.excludedApp = null
     for (const name of ['captures', 'keyframes', 'analyses', 'modelCalls', 'reusedImages', 'extended', 'skipped', 'excluded', 'coalesced', 'ignored']) this.status[name] = 0
     this.status.lastCaptureAt = this.status.lastAnalysisAt = null
   }
@@ -1042,7 +1066,7 @@ export class ScreenTrail {
       analyzing: Boolean(this.analysisTask), busy: Boolean(this.sampleTask || this.analysisTask), queueLength: this.records.filter((item) => item.analysisStatus === 'pending').length,
       captureQueueLength: this.captureQueue.length, captureSource: this.captureSource.state, sampleIntervalSec: this.settings.sampleIntervalSec, captureFps: 1 / this.settings.sampleIntervalSec, analysisWindowSec: this.settings.analysisWindowSec,
       imageCount: this.store?.imageCount() ?? 0, activityCount: this.store?.eventCount() ?? 0, retention: this.settings.retention, analysisMaxTokens: this.settings.analysisMaxTokens,
-      modelSettings: this.modelSettings(), hostModel: this.ctx.agentDefaultModel.currentSelection(),
+      excludedApps: this.settings.excludedApps, modelSettings: this.modelSettings(), hostModel: this.ctx.agentDefaultModel.currentSelection(),
       ...this.status, observations: this.records }
   }
   async dispose() {
