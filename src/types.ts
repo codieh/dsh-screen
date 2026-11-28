@@ -4,6 +4,7 @@ export interface Thumbnail { width: number; height: number; pixels: Uint8Array; 
 export interface CaptureFrame { at: number; context: WindowContext; imageId: string; jpeg: Buffer; thumbnail: Thumbnail }
 export interface Evidence { id: string; imageId: string; at: number; lastSeenAt: number; context: WindowContext }
 export interface Observation extends Evidence {
+  batchWindow?: import('./batches.js').AnalysisWindow
   bytes?: number; reason?: string; score?: number; imageReused?: boolean
   analysisStatus: 'pending' | 'analyzing' | 'complete' | 'failed'
   analysisError?: string | null; selectedForAnalysis?: boolean
@@ -51,6 +52,7 @@ export interface ModelSettings { provider: string; model: string; reasoningEffor
 export interface AnalysisRetry { ids: string[]; selectedIds: string[]; attempt: number; at: number }
 export interface StoreOptions { now?: () => number; log?: (event: string, details?: Record<string, unknown>) => void }
 export interface Settings {
+  batchClock: import('./batches.js').BatchClockState
   excludedApps: string[]
   legacyResetPending: boolean; journalRevision: number; sampleIntervalSec: number; analysisWindowSec: number;
   analysisSessionId: string | null; analysisRetry: AnalysisRetry | null; modelSettings: ModelSettings
@@ -83,7 +85,7 @@ export interface EventBatch {
   usedObservationIds?: Set<string>; counted?: boolean
 }
 export type CaptureOutcome = (Observation & { cancelled?: never }) | { cancelled?: boolean; coalesced?: boolean; excluded?: boolean; reason?: string }
-export interface CaptureJob { frame: CaptureFrame; manual: boolean; epoch: number; resolve(value: CaptureOutcome): void; reject(error: unknown): void }
+export interface CaptureJob { frame: CaptureFrame; manual: boolean; epoch: number; batchWindow?: import('./batches.js').AnalysisWindow; resolve(value: CaptureOutcome): void; reject(error: unknown): void }
 export interface TrailError extends Error { code?: string | number; domain?: string; eventCommit?: EventReceipt; usedObservationIds?: string[]; analysisContext?: ContextInfo }
 export interface ContextInfo { agentPreset: string | null; compactionAvailable: boolean; compactionAuto: boolean | null }
 export interface TokenMetrics { totalTokens: number; surfaceTokens: number; contextWindow: number | null }

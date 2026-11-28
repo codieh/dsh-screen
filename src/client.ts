@@ -827,7 +827,7 @@ label.st-exclusion-row { cursor:pointer; }
             h('button', {
               className: 'st-btn',
               type: 'button',
-              disabled: pending || analyzing || !observations.some((item) => item.analysisStatus === 'pending') || Boolean(state && state.ready === false),
+              disabled: pending || !observations.some((item) => item.analysisStatus === 'pending') || Boolean(state && state.ready === false),
               onClick: () => { void act('analyzeNow') },
             }, t('capture')),
             hasData && (confirming
