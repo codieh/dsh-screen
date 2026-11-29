@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { StringDecoder } from 'node:string_decoder'
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
@@ -36,7 +37,7 @@ export function decodeFrame(message: any): CaptureFrame {
 }
 
 /** 原生流保持运行，只有选中的帧落盘；不再启动输入监听或逐帧外部转换命令。 */
-export class MacCapture {
+export abstract class NativeCapture {
   declare excludedApps: string[];
   declare root: string;
   declare log: CaptureOptions['log'];
@@ -53,7 +54,6 @@ export class MacCapture {
   declare wakeTimer: ReturnType<typeof setTimeout> | null;
   declare recovering: boolean;
   declare jobs: Set<ChildProcess>;
-  declare preparing: Promise<string> | null;
   declare streamChild: ChildProcess | null;
   declare starting: Promise<void> | null;
 
@@ -68,33 +68,9 @@ export class MacCapture {
     this.jobs = new Set()
   }
 
-  async binary(): Promise<string> {
-    if (!this.preparing) this.preparing = (async () => {
-      const source = fileURLToPath(new URL('../native/capture.swift', import.meta.url))
-      const hash = createHash('sha256').update(await fs.readFile(source)).digest('hex').slice(0, 16)
-      const directory = path.join(this.root, 'native')
-      await fs.mkdir(directory, { recursive: true, mode: 0o700 })
-      const binary = path.join(directory, `capture-${hash}`)
-      try { await fs.access(binary); return binary } catch (error) { if (error.code !== 'ENOENT') throw error }
-      this.log('capture.compiling', { source })
-      await new Promise<void>((resolve, reject) => {
-        const child = this.spawn('/usr/bin/xcrun', ['swiftc', '-swift-version', '5', '-O', '-module-cache-path',
-          path.join(directory, 'module-cache'), source, '-o', binary], { stdio: ['ignore', 'ignore', 'pipe'] })
-        let detail = ''
-        const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('capture helper compilation timed out')) }, 120000)
-        child.stderr.on('data', (data) => { detail = `${detail}${data}`.slice(-16000) })
-        child.once('error', (error) => { clearTimeout(timer); reject(error) })
-        child.once('close', (code) => {
-          clearTimeout(timer)
-          if (detail.trim()) this.log('capture.compiler_output', { detail: detail.trim() })
-          code === 0 ? resolve() : reject(new Error(`capture helper compile failed (${code}): ${detail}`))
-        })
-      })
-      this.log('capture.compiled', { binary })
-      return binary
-    })().catch((error) => { this.preparing = null; this.state = 'failed'; throw error })
-    return this.preparing
-  }
+  abstract binary(): Promise<string>
+  protected abstract arguments(single: boolean): string[]
+  applicationArguments(): string[] { return ['--list-apps'] }
 
   launch(single: true): Promise<CaptureFrame>;
   launch(single?: false): Promise<void>;
@@ -108,14 +84,13 @@ export class MacCapture {
       let failed = false
       let buffer = ''
       let detail = ''
-      const child = this.spawn(binary, [`--dimension=${this.maxDimension}`, `--sample-interval-sec=${this.sampleIntervalSec}`,
-        ...this.excludedApps.map((id) => `--exclude-app=${id}`),
-        ...(!single && this.recovering ? ['--no-permission-prompt'] : []), ...(single ? ['--once'] : [])], { stdio: ['pipe', 'pipe', 'pipe'] })
+      const decoder = new StringDecoder('utf8')
+      const child = this.spawn(binary, this.arguments(single), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
       if (!single) this.streamChild = child
       this.jobs.add(child)
       const timer = this.setTimer(() => fail(new Error(this.recovering && !single
         ? 'native capture wake recovery timed out before a screen frame'
-        : 'native capture startup timed out; check Screen Recording permission')), 60000)
+        : 'native capture startup timed out; check capture permissions and diagnostics')), 60000)
       const cleanup = () => { this.clearTimer(timer); this.jobs.delete(child) }
       const confirmStream = () => {
         this.clearTimer(timer)
@@ -139,7 +114,8 @@ export class MacCapture {
       child.stdin.on('error', fail)
       child.stdout.on('data', (data) => {
         if (epoch !== this.epoch || failed) return
-        buffer += String(data)
+        // 中文窗口标题可能横跨 stdout 数据块，不能逐块直接转 UTF-8 字符串。
+        buffer += typeof data === 'string' ? data : decoder.write(data)
         if (buffer.length > 16 * 1024 * 1024) { fail(new Error('native capture protocol exceeded its size limit')); return }
         const lines = buffer.split('\n')
         buffer = lines.pop()
@@ -161,6 +137,7 @@ export class MacCapture {
             } else if (message.type === 'frame') {
               if (!ready) throw new Error('native frame arrived before ready')
               const frame = decodeFrame(message)
+              if (Number.isFinite(message.durationMs)) this.log('capture.sample', { durationMs: message.durationMs, jpegBytes: frame.jpeg.length })
               if (frame.context.title?.includes(SURFACE_MARKER)) throw new Error('native self-surface exclusion was bypassed')
               confirmStream()
               if (single) { cleanup(); settled = true; resolve(frame); child.kill() }
@@ -206,7 +183,7 @@ export class MacCapture {
               if (typeof message.reason !== 'string' || !message.reason) throw new Error('invalid native diagnostic')
               this.log('capture.native_diagnostic', message)
             } else if (message.type === 'error') {
-              const suffix = typeof message.domain === 'string' && Number.isInteger(message.code) ? ` [${message.domain} ${message.code}]` : ''
+              const suffix = typeof message.domain === 'string' && (Number.isInteger(message.code) || typeof message.code === 'string') ? ` [${message.domain} ${message.code}]` : ''
               throw Object.assign(new Error(`${message.message || 'native capture failed'}${suffix}`), { domain: message.domain, code: message.code })
             }
             else throw new Error(`unknown native capture message: ${message.type}`)
@@ -257,5 +234,42 @@ export class MacCapture {
     for (const child of this.jobs) child.kill()
     this.jobs.clear()
     if (this.state !== 'failed') this.state = 'stopped'
+  }
+}
+
+/** macOS 后端只负责辅助程序构建与参数；流协议和取消机制由公共控制器处理。 */
+export class MacCapture extends NativeCapture {
+  declare preparing: Promise<string> | null
+  protected arguments(single: boolean): string[] {
+    return [`--dimension=${this.maxDimension}`, `--sample-interval-sec=${this.sampleIntervalSec}`,
+      ...this.excludedApps.map((id) => `--exclude-app=${id}`),
+      ...(!single && this.recovering ? ['--no-permission-prompt'] : []), ...(single ? ['--once'] : [])]
+  }
+  async binary(): Promise<string> {
+    if (!this.preparing) this.preparing = (async () => {
+      const source = fileURLToPath(new URL('../native/capture.swift', import.meta.url))
+      const hash = createHash('sha256').update(await fs.readFile(source)).digest('hex').slice(0, 16)
+      const directory = path.join(this.root, 'native')
+      await fs.mkdir(directory, { recursive: true, mode: 0o700 })
+      const binary = path.join(directory, `capture-${hash}`)
+      try { await fs.access(binary); return binary } catch (error) { if (error.code !== 'ENOENT') throw error }
+      this.log('capture.compiling', { source })
+      await new Promise<void>((resolve, reject) => {
+        const child = this.spawn('/usr/bin/xcrun', ['swiftc', '-swift-version', '5', '-O', '-module-cache-path',
+          path.join(directory, 'module-cache'), source, '-o', binary], { stdio: ['ignore', 'ignore', 'pipe'] })
+        let detail = ''
+        const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('capture helper compilation timed out')) }, 120000)
+        child.stderr.on('data', (data) => { detail = `${detail}${data}`.slice(-16000) })
+        child.once('error', (error) => { clearTimeout(timer); reject(error) })
+        child.once('close', (code) => {
+          clearTimeout(timer)
+          if (detail.trim()) this.log('capture.compiler_output', { detail: detail.trim() })
+          code === 0 ? resolve() : reject(new Error(`capture helper compile failed (${code}): ${detail}`))
+        })
+      })
+      this.log('capture.compiled', { binary })
+      return binary
+    })().catch((error) => { this.preparing = null; this.state = 'failed'; throw error })
+    return this.preparing
   }
 }

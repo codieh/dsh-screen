@@ -55,7 +55,8 @@ test('npm package contains valid runtime files but no development or local data'
 
   // 除显式入口外，间接导入、宿主补丁和首次启动要编译的 Swift 源码也必须齐全。
   for (const file of ['package.json', 'dist/index.js', 'dist/index.d.ts', 'dist/client.js', 'dist/trail.js', 'dist/frames.js',
-    'dist/capture.js', 'dist/analysis-response.js', 'dist/event-tools.js', 'dist/storage.js', 'dist/batches.js', 'native/capture.swift', 'cordis.patch.yml',
+    'dist/capture.js', 'dist/windows-capture.js', 'dist/platform.js', 'dist/analysis-response.js', 'dist/event-tools.js', 'dist/storage.js',
+    'dist/batches.js', 'native/capture.swift', 'native/capture-windows.cs', 'native/capture-windows.ps1', 'cordis.patch.yml',
     'locale/en.json', 'locale/zh.json', 'icon.svg', 'docs/DETAIL.md', 'docs/DETAIL.zh.md', 'docs/preview.svg']) {
     assert.ok(files.includes(file), `required runtime file missing from package: ${file}`)
   }
@@ -77,7 +78,7 @@ test('npm package contains valid runtime files but no development or local data'
   for (const file of files) {
     assert.doesNotMatch(file, /(^|\/)(\.DS_Store|\.git|\.github|node_modules|tests|src|scripts|type-tests|shots|diagnostics)(\/|$)/,
       `development or local data included in package: ${file}`)
-    assert.doesNotMatch(file, /^native\/(capture-[^/]+|module-cache)(\/|$)/,
+    assert.doesNotMatch(file, /^native\/(capture-(?!windows\.(?:cs|ps1)$)[^/]+|module-cache)(\/|$)/,
       `compiled capture cache included in package: ${file}`)
     assert.notEqual(file, 'state.json', 'local state included in package')
     assert.doesNotMatch(file, /\.sqlite(?:-wal|-shm)?$/, 'local database included in package')

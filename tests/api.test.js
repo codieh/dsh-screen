@@ -58,6 +58,21 @@ test('application list and exclusion controls use native identities without a ge
   assert.equal((await host.request('applications')).code, 500)
 })
 
+test('application enumeration uses the selected backend arguments rather than Swift flags', async (t) => {
+  const host = await apiHost(t)
+  const args = ['-NoProfile', '-File', 'C:\\插件\\capture-windows.ps1', '-ListApps']
+  host.trail.captureSource.applicationArguments = () => args
+  host.trail.run = async (_binary, actual) => {
+    assert.deepEqual(actual, args)
+    return JSON.stringify({ applications: [{ bundleId: 'win32:c:\\editor.exe', name: 'Editor' }] })
+  }
+  const result = await host.request('applications')
+  assert.equal(result.code, 200)
+  assert.equal(JSON.parse(result.data).applications[0].name, 'Editor')
+  assert.equal(host.state().captures, 0)
+  assert.equal(host.requests.length, 0)
+})
+
 test('state contains no event history and the date endpoint validates dates and pages', async (t) => {
   const host = await apiHost(t)
   await host.trail.manualCapture(); await host.settle()

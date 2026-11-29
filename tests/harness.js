@@ -301,6 +301,7 @@ export async function createHost({ hold = false, reply, toolScript, corrupt = fa
       source = { state: 'stopped', excludedApps: options.excludedApps || [],
         binary: async () => '/fake/capture',
         setExcludedApps: async (apps) => { source.excludedApps = [...apps] },
+        applicationArguments: () => ['--list-apps'],
         start: async () => {
           if (captureGate) { const wait = captureGate; captureGate = null; await wait }
           if (captureError) { source.state = 'failed'; throw new Error(captureError) }

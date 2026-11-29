@@ -4,7 +4,8 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { SimpleSelector, representatives } from './frames.js'
-import { MacCapture, SURFACE_MARKER } from './capture.js'
+import { SURFACE_MARKER } from './capture.js'
+import { createPlatformCapture } from './platform.js'
 import { AnalysisResponse } from './analysis-response.js'
 import { registerEventTools, prepareEventChanges } from './event-tools.js'
 import { JournalStore } from './storage.js'
@@ -99,6 +100,7 @@ class StateWriteError extends Error {
 const evidence = (item: Evidence): Evidence => ({ id: item.id, imageId: item.imageId, at: item.at, lastSeenAt: item.lastSeenAt, context: item.context })
 
 export class ScreenTrail {
+  readonly platform: NodeJS.Platform;
   clock = new BatchClock()
   declare ctx: HostContext;
   declare io: typeof fs;
@@ -157,6 +159,7 @@ export class ScreenTrail {
   declare analysisRecoveryError: string | null;
 
   constructor(ctx: HostContext, config: PluginConfig = {}, runtime: RuntimeAdapters = {}) {
+    this.platform = runtime.platform || process.platform
     this.ctx = ctx; this.io = runtime.fs || fs; this.run = runtime.run || runCommand
     this.now = runtime.now || Date.now; this.uuid = runtime.uuid || randomUUID
     this.setTimer = runtime.setTimer || setTimeout; this.clearTimer = runtime.clearTimer || clearTimeout
@@ -181,7 +184,7 @@ export class ScreenTrail {
     this.capturePaused = false; this.capturePauseReason = null; this.lastPersistAt = 0
     this.status = { permission: 'unknown', lastError: null, captures: 0, keyframes: 0, analyses: 0, modelCalls: 0, reusedImages: 0, extended: 0,
       skipped: 0, excluded: 0, coalesced: 0, ignored: 0, selfExcluded: false, excludedApp: null, lastCaptureAt: null, lastAnalysisAt: null, selection: null, lastAnalysis: null }
-    this.captureSource = (runtime.createCapture || ((options) => new MacCapture(options)))({ root: this.root, maxDimension: this.settings.maxDimension, sampleIntervalSec: this.settings.sampleIntervalSec, excludedApps: this.settings.excludedApps,
+    this.captureSource = (runtime.createCapture || ((options) => createPlatformCapture(options, this.platform)))({ root: this.root, maxDimension: this.settings.maxDimension, sampleIntervalSec: this.settings.sampleIntervalSec, excludedApps: this.settings.excludedApps,
       log: (event, data) => this.log(event, data), onFrame: (frame) => {
         void this.enqueue(frame).then((result) => { if (!result?.cancelled) this.confirmCapture() }).catch((error) => this.captureFailed('capture', error))
       }, onPresence: (message) => this.presence(message), onError: (error) => this.captureFailed('capture.native', error) })
@@ -317,7 +320,7 @@ export class ScreenTrail {
       reasoningEffort: this.settings.analysisReasoningEffort ?? null }
   }
   async listApplications(): Promise<{ ok: true; applications: Array<{ bundleId: string; name: string }> }> {
-    const result = JSON.parse(String(await this.run(await this.captureSource.binary(), ['--list-apps'])))
+    const result = JSON.parse(String(await this.run(await this.captureSource.binary(), this.captureSource.applicationArguments())))
     if (!Array.isArray(result.applications) || result.applications.some((app) => typeof app.bundleId !== 'string' || !app.bundleId || typeof app.name !== 'string')) throw new Error('invalid native application list')
     return { ok: true, applications: result.applications }
   }
@@ -1112,10 +1115,11 @@ export class ScreenTrail {
   }
   async openPermission(kind = 'screen') {
     if (kind !== 'screen') throw new Error('simple capture only requires Screen Recording permission')
+    if (this.platform === 'win32') throw new Error('Windows desktop capture requires an unlocked interactive desktop, not macOS Screen Recording permission')
     await this.run('/usr/bin/open', ['x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'])
   }
   state() {
-    return { ok: true, version: '0.7.1', storage: 'sqlite', eventsRevision: this.store?.revision ?? 0, analysisSessionId: this.analysisSessionId, ready: this.loaded, running: this.running, capturePaused: this.capturePaused, capturePauseReason: this.capturePauseReason,
+    return { ok: true, version: '0.7.1', platform: this.platform, storage: 'sqlite', eventsRevision: this.store?.revision ?? 0, analysisSessionId: this.analysisSessionId, ready: this.loaded, running: this.running, capturePaused: this.capturePaused, capturePauseReason: this.capturePauseReason,
       recovery: { capture: { attempt: this.captureFailures, retryAt: this.captureRetryAt },
         analysis: this.analysisRetry ? { attempt: this.analysisRetry.attempt, retryAt: this.analysisRetry.at } : null },
       unfinishedCount: this.unfinishedCount(), pendingCapacity: this.pendingCapacity(), captureResumeAt: this.resumeThreshold(), analysisEnabled: this.analysisEnabled, sampling: Boolean(this.sampleTask),

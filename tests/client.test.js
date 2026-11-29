@@ -253,6 +253,14 @@ test('empty activity list still exposes pending evidence, clear and manual analy
   assert.equal(analyse.props.disabled, false)
 })
 
+test('Windows instructions do not ask for macOS permission settings', () => {
+  const tree = renderPanel({ platform: 'win32', ready: true, records: [], observations: [], permission: 'denied' })
+  assert.ok(text(tree).includes('Windows 采集需要已解锁的交互式桌面'))
+  assert.ok(text(tree).includes('Windows 采集当前登录桌面的主屏'))
+  assert.ok(!text(tree).includes('打开系统设置'))
+  assert.ok(!text(tree).includes('首次截屏时 macOS'))
+})
+
 test('date tabs expose the selected day, date picker and pagination without relative-time labels', () => {
   const tree = renderPanel({ ready: true, activityCount: 2, records: [{ id: 'overnight', at: Date.parse('2026-11-23T23:55:00+08:00'),
     lastSeenAt: Date.parse('2026-11-24T00:10:00+08:00'), analysis: { activity: '持续工作', summary: '跨午夜。' } }] },

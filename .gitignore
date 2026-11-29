@@ -3,6 +3,8 @@
 
 # Runtime artifacts of the host plugin (screenshots, compiled capture helper)
 native/capture-*
+!native/capture-windows.cs
+!native/capture-windows.ps1
 native/module-cache/
 
 # Never part of the package

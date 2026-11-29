@@ -2,7 +2,7 @@
 
 **把屏幕上的工作过程，整理成按天回看的个人纪事。**
 
-屏幕纪事是 DeepSeek Harness 的 macOS 插件。开始记录后，它定期观察屏幕，由模型整理出你正在做的事情；回看时，可以切换日期、阅读事件摘要，或打开截图查看当时的画面。
+屏幕纪事是 DeepSeek Harness 的 macOS / Windows 插件。开始记录后，它定期观察屏幕，由模型整理出你正在做的事情；回看时，可以切换日期、阅读事件摘要，或打开截图查看当时的画面。
 
 ![从屏幕画面整理活动记录的示意图](docs/preview.svg)
 
@@ -19,7 +19,9 @@
 
 ## 安装
 
-需要 macOS、DeepSeek Harness 和本机 Swift 编译器；宿主需运行在 Node.js 24 或更新版本，并配置支持图片输入的模型。Swift 编译器用于首次使用时编译采集辅助程序，无需另装 Screenpipe、FFmpeg 或数据库服务。
+需要 DeepSeek Harness，宿主运行在 Node.js 24 或更新版本，并配置支持图片输入的模型。macOS 需要本机 Swift 编译器；Windows 10/11 使用系统自带的 Windows PowerShell 5.1 和 .NET Framework，无需 Swift。两平台均无需另装 Screenpipe、FFmpeg 或数据库服务。
+
+此分支 `codex/windows-support` 新增 Windows 主屏采集，使用 GDI 获取画面并通过同一个后台进程输出截图、窗口信息和空闲状态。锁屏或安全桌面期间等待，解锁后重建采集流。Windows 运行与验证细节见 [Windows 说明](docs/WINDOWS.md)。
 
 ### 从 GitHub 安装（推荐）
 
@@ -70,7 +72,7 @@ npm run build
 ## 开始使用
 
 1. 打开 **屏幕纪事**，按需选择模型、思考强度和采样间隔。
-2. 点击 **开始记录**，按系统提示授予“屏幕录制”权限，然后切换到实际工作的窗口。
+2. 点击 **开始记录**，macOS 按系统提示授予“屏幕录制”权限；Windows 保持桌面已登录且解锁，然后切换到实际工作的窗口。
 3. 等待一批分析完成，或点击 **立即分析**，提前整理已有画面。
 4. 切换日期回看事件，点击封面查看截图，展开详情查看相关依据。
 5. 不需要继续记录时，点击 **暂停**。
@@ -87,7 +89,7 @@ npm run build
 
 ## 数据与隐私
 
-记录保存在本机的 `~/.dsh/screen-trail/`：
+记录保存在本机用户目录下的 `.dsh/screen-trail/`（macOS 为 `~/.dsh/screen-trail/`，Windows 为 `%USERPROFILE%\.dsh\screen-trail\`）：
 
 | 位置 | 内容 |
 | --- | --- |
