@@ -9,6 +9,7 @@ import { createPlatformCapture } from './platform.js'
 import { AnalysisResponse } from './analysis-response.js'
 import { registerEventTools, prepareEventChanges } from './event-tools.js'
 import { JournalStore } from './storage.js'
+import { BatchClock, type AnalysisWindow } from './batches.js'
 import type { PluginConfig, RuntimeAdapters, Observation, ModelObservation, ResolvedConfig, Evidence, Activity, ModelActivity, ActivityResult, EventReceipt, EventBatch, EventEdits, CaptureJob, CaptureOutcome, CaptureController, AnalysisRetry, TrailStatus, TrailError, Settings, ModelSettings, Diagnostic, StoreOptions } from './types.js'
 import type { HostContext, AgentHandle, Workspace, NativeAgent, AgentOptions } from './host.js'
 
@@ -28,6 +29,10 @@ function integer(name: string, value: unknown, initial: number, min: number, max
   if (value === undefined) return initial
   if (!Number.isSafeInteger(Number(value)) || Number(value) < min || Number(value) > max) throw new Error(`${name} must be an integer between ${min} and ${max}`)
   return Number(value)
+}
+function excludedApps(value: unknown): string[] {
+  if (!Array.isArray(value) || value.some((id) => typeof id !== 'string' || !id.trim())) throw new Error('excludedApps must be an array of non-empty application IDs')
+  return [...new Set(value.map((id: string) => id.trim()))]
 }
 const prompt = `Write a useful personal activity journal, not a browsing history or a caption for each screenshot.
 Use this Harness conversation and the new observations to decide what is worth remembering and how to group, continue, merge or omit it. Do not force a goal or event for every page. Returning to the same work can remain one event; a shared app alone does not establish a shared goal.
@@ -96,6 +101,7 @@ const evidence = (item: Evidence): Evidence => ({ id: item.id, imageId: item.ima
 
 export class ScreenTrail {
   readonly platform: NodeJS.Platform;
+  clock = new BatchClock()
   declare ctx: HostContext;
   declare io: typeof fs;
   declare run: NonNullable<RuntimeAdapters['run']>;
@@ -160,7 +166,7 @@ export class ScreenTrail {
     this.root = path.join(runtime.home || os.homedir(), '.dsh', 'screen-trail')
     this.shots = path.join(this.root, 'shots'); this.legacyStateFile = path.join(this.root, 'state.json'); this.databaseFile = path.join(this.root, 'journal.sqlite'); this.diagnosticsDir = path.join(this.root, 'diagnostics')
     this.createStore = runtime.createStore || ((file, options) => new JournalStore(file, options))
-    this.settings = { sampleIntervalSec: integer('sampleIntervalSec', config.sampleIntervalSec, 5, 1, Number.MAX_SAFE_INTEGER), analysisWindowSec: integer('analysisWindowSec', config.analysisWindowSec, 300, 15, 300),
+    this.settings = { excludedApps: excludedApps(config.excludedApps ?? []), sampleIntervalSec: integer('sampleIntervalSec', config.sampleIntervalSec, 5, 1, Number.MAX_SAFE_INTEGER), analysisWindowSec: integer('analysisWindowSec', config.analysisWindowSec, 300, 15, 300),
       analysisMaxTokens: integer('analysisMaxTokens', config.analysisMaxTokens, 16384, 1024, 131072), retention: integer('retention', config.retention, 80, 6, 500),
       maxDimension: integer('maxDimension', config.maxDimension, 1600, 480, 4096), analysisReasoningEffort: config.analysisReasoningEffort,
       provider: config.provider || '', model: config.model || '', locale: config.locale || 'auto' }
@@ -177,8 +183,8 @@ export class ScreenTrail {
     this.captureRetryTimer = null; this.captureFailures = 0; this.captureRetryAt = null; this.analysisRetry = null
     this.capturePaused = false; this.capturePauseReason = null; this.lastPersistAt = 0
     this.status = { permission: 'unknown', lastError: null, captures: 0, keyframes: 0, analyses: 0, modelCalls: 0, reusedImages: 0, extended: 0,
-      skipped: 0, excluded: 0, coalesced: 0, ignored: 0, selfExcluded: false, lastCaptureAt: null, lastAnalysisAt: null, selection: null, lastAnalysis: null }
-    this.captureSource = (runtime.createCapture || ((options) => createPlatformCapture(options, this.platform)))({ root: this.root, maxDimension: this.settings.maxDimension, sampleIntervalSec: this.settings.sampleIntervalSec,
+      skipped: 0, excluded: 0, coalesced: 0, ignored: 0, selfExcluded: false, excludedApp: null, lastCaptureAt: null, lastAnalysisAt: null, selection: null, lastAnalysis: null }
+    this.captureSource = (runtime.createCapture || ((options) => createPlatformCapture(options, this.platform)))({ root: this.root, maxDimension: this.settings.maxDimension, sampleIntervalSec: this.settings.sampleIntervalSec, excludedApps: this.settings.excludedApps,
       log: (event, data) => this.log(event, data), onFrame: (frame) => {
         void this.enqueue(frame).then((result) => { if (!result?.cancelled) this.confirmCapture() }).catch((error) => this.captureFailed('capture', error))
       }, onPresence: (message) => this.presence(message), onError: (error) => this.captureFailed('capture.native', error) })
@@ -247,6 +253,8 @@ export class ScreenTrail {
     this.store = this.createStore(this.databaseFile, { now: this.now, log: (event, details) => this.log(event, details) })
     await this.io.chmod(this.databaseFile, 0o600)
     if (this.store.setting('legacyResetPending')) await this.resetLegacyHistory()
+    this.settings.excludedApps = excludedApps(this.store.setting('excludedApps') ?? this.settings.excludedApps)
+    await this.captureSource.setExcludedApps(this.settings.excludedApps)
     const interval = this.store.setting('sampleIntervalSec')
     if (interval !== undefined) this.settings.sampleIntervalSec = integer('sampleIntervalSec', interval, 5, 1, Number.MAX_SAFE_INTEGER)
     const window = this.store.setting('analysisWindowSec')
@@ -262,6 +270,8 @@ export class ScreenTrail {
     if (this.analysisSessionId !== null && !validId(this.analysisSessionId)) throw new Error('invalid analysis session id')
     this.records = this.store.pool().map((item) => ({ ...item, analysisStatus: item.analysisStatus === 'analyzing' ? 'pending' : item.analysisStatus }))
     this.analysisRetry = this.store.setting('analysisRetry') ?? null
+    this.clock = new BatchClock(this.store.setting('batchClock'))
+    this.assignLegacyBatches()
     if (this.analysisRetry && (!Array.isArray(this.analysisRetry.ids) || !Array.isArray(this.analysisRetry.selectedIds)
       || !this.analysisRetry.ids.every(validId) || !this.analysisRetry.selectedIds.every(validId)
       || !Number.isSafeInteger(this.analysisRetry.attempt) || this.analysisRetry.attempt < 1 || !Number.isFinite(this.analysisRetry.at))) throw new Error('invalid analysis retry state')
@@ -300,7 +310,7 @@ export class ScreenTrail {
     this.writes = operation.catch((error) => this.fail('state.write', error, true)); return operation
   }
   persistedSettings(): Partial<Settings> {
-    return { analysisSessionId: this.analysisSessionId, analysisRetry: this.analysisRetry, sampleIntervalSec: this.settings.sampleIntervalSec, analysisWindowSec: this.settings.analysisWindowSec,
+    return { batchClock: this.clock.state, excludedApps: this.settings.excludedApps, analysisSessionId: this.analysisSessionId, analysisRetry: this.analysisRetry, sampleIntervalSec: this.settings.sampleIntervalSec, analysisWindowSec: this.settings.analysisWindowSec,
       ...(this.hasModelSettings ? { modelSettings: this.modelSettings() } : {}) }
   }
   modelSettings(): ModelSettings {
@@ -308,6 +318,22 @@ export class ScreenTrail {
     const configured = Boolean(this.settings.provider || this.settings.model)
     return { provider: configured ? this.settings.provider || host?.provider || '' : '', model: configured ? this.settings.model || host?.model || '' : '',
       reasoningEffort: this.settings.analysisReasoningEffort ?? null }
+  }
+  async listApplications(): Promise<{ ok: true; applications: Array<{ bundleId: string; name: string }> }> {
+    const result = JSON.parse(String(await this.run(await this.captureSource.binary(), this.captureSource.applicationArguments())))
+    if (!Array.isArray(result.applications) || result.applications.some((app) => typeof app.bundleId !== 'string' || !app.bundleId || typeof app.name !== 'string')) throw new Error('invalid native application list')
+    return { ok: true, applications: result.applications }
+  }
+  async setExcludedApps(value: unknown): Promise<void> {
+    const apps = excludedApps(value)
+    const operation = this.writes.then(async () => {
+      this.store.save({ settings: { excludedApps: apps } })
+      this.settings.excludedApps = apps
+      await this.captureSource.setExcludedApps(apps)
+      this.log('capture.exclusions_changed', { count: apps.length })
+    })
+    this.writes = operation.catch((error) => this.fail('exclusions.save', error))
+    return operation
   }
   validateModelSettings(value: ModelSettings): ModelSettings {
     if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.provider !== 'string' || typeof value.model !== 'string'
@@ -440,9 +466,12 @@ export class ScreenTrail {
   async setAnalysisWindow(value) {
     const interval = integer('analysisWindowSec', value, 300, 15, 300)
     const operation = this.writes.then(() => {
-      try { this.store.save({ settings: { analysisWindowSec: interval } }) }
+      const clock = new BatchClock(this.clock.state)
+      if (this.running || clock.open) clock.begin(this.cutoff(), interval * 1000)
+      try { this.store.save({ settings: { analysisWindowSec: interval, batchClock: clock.state } }) }
       catch (error) { throw new StateWriteError(error) }
       this.settings.analysisWindowSec = interval
+      this.clock = clock; this.refreshBatchWindows()
       this.log('analysis.window_changed', { analysisWindowSec: interval })
       this.pumpAnalysis()
     })
@@ -456,6 +485,7 @@ export class ScreenTrail {
       this.pumpAnalysis(); return
     }
     this.status.selection = this.selection(); this.status.lastError = null; this.running = this.analysisEnabled = true
+    this.clock.begin(this.now(), this.settings.analysisWindowSec * 1000); this.refreshBatchWindows()
     const epoch = this.generation
     try {
       await this.prune(); await this.persist(); this.pumpAnalysis()
@@ -496,6 +526,7 @@ export class ScreenTrail {
     this.analysisTimer = null
   }
   pause() {
+    this.clock.close(this.cutoff()); this.refreshBatchWindows()
     this.running = this.analysisEnabled = false; this.stopCapture('recording paused'); this.capturePaused = false; this.capturePauseReason = null
     this.captureFailures = 0; this.cancelAnalysis(); this.log('recording.paused')
   }
@@ -504,17 +535,19 @@ export class ScreenTrail {
     if (['idle', 'excluded'].includes(message.type)) this.confirmCapture()
     if (message.type === 'waiting' || message.type === 'ready') {
       // 亮屏后的同一画面是一次新的观察，不能把熄屏时间算作旧画面的连续停留。
-      this.selector.reset(); this.status.selfExcluded = false
+      this.selector.reset(); this.status.selfExcluded = false; this.status.excludedApp = null
       if (message.type === 'ready') this.status.permission = 'granted'
       this.log(`capture.screen_${message.type}`, { reason: message.reason, at: message.at })
       return
     }
     if (message.type === 'excluded' || message.context.title?.includes(SURFACE_MARKER)) {
-      this.status.excluded += 1; this.status.selfExcluded = true; this.selector.reset()
-      if (this.status.excluded === 1 || this.status.excluded % 30 === 0) this.log('capture.excluded', { reason: 'self-surface', count: this.status.excluded })
+      this.status.excluded += 1; this.status.selfExcluded = message.reason !== 'app-list'
+      this.status.excludedApp = message.reason === 'app-list' ? message.context.app || message.context.bundleId : null
+      this.selector.reset()
+      if (this.status.excluded === 1 || this.status.excluded % 30 === 0) this.log('capture.excluded', { reason: message.reason || 'self-surface', count: this.status.excluded })
       return
     }
-    this.status.selfExcluded = false
+    this.status.selfExcluded = false; this.status.excludedApp = null
     const last = this.records[0]
     if (last && this.selector.key === last.imageId && contextKey(last.context) === contextKey(message.context)) void this.extend(last, message.at).catch((error) => this.fail('capture.extend', error, true))
   }
@@ -543,7 +576,9 @@ export class ScreenTrail {
       this.captureQueue.splice(this.captureQueue.indexOf(previous), 1); previous.resolve({ coalesced: true }); this.status.coalesced += 1
       this.log('frame.coalesced', { at: previous.frame.at, replacementAt: frame.at })
     }
-    const operation = new Promise<CaptureOutcome>((resolve, reject) => this.captureQueue.push({ frame, manual, epoch: this.generation, resolve, reject }))
+    if (!this.clock.open) this.clock.begin(frame.at, this.settings.analysisWindowSec * 1000)
+    const operation = new Promise<CaptureOutcome>((resolve, reject) => this.captureQueue.push({ frame, manual, epoch: this.generation,
+      batchWindow: this.clock.window(frame.at), resolve, reject }))
     this.pumpCapture(); return operation
   }
   pumpCapture() {
@@ -562,7 +597,7 @@ export class ScreenTrail {
   async capture(job: CaptureJob): Promise<CaptureOutcome> {
     if (this.unfinishedCount() >= this.pendingCapacity()) { this.holdCapture(); this.pumpAnalysis(); return { cancelled: true } }
     const frame = job.frame
-    this.status.captures += 1; this.status.lastCaptureAt = frame.at; this.status.selfExcluded = false
+    this.status.captures += 1; this.status.lastCaptureAt = frame.at; this.status.selfExcluded = false; this.status.excludedApp = null
     const decision = this.selector.consider(frame.thumbnail, frame.imageId, contextKey(frame.context), job.manual)
     this.log('frame.checked', { imageId: frame.imageId, at: frame.at, decision: decision.kind, reason: decision.reason, score: decision.score })
     const last = this.records[0]
@@ -581,6 +616,7 @@ export class ScreenTrail {
       }
       if (job.epoch !== this.generation || this.disposed) return { cancelled: true }
       const record: Observation = { id: `${frame.at.toString(36)}-${this.uuid().slice(0, 8)}`, at: frame.at, lastSeenAt: frame.at,
+        batchWindow: this.clock.window(frame.at) ?? job.batchWindow,
         imageId: frame.imageId, bytes: frame.jpeg.length, context: frame.context, reason: decision.reason, score: decision.score,
         imageReused: existing, analysisStatus: 'pending', analysisError: null }
       this.records.unshift(record); this.status.keyframes += 1; if (existing) this.status.reusedImages += 1
@@ -597,20 +633,62 @@ export class ScreenTrail {
     if (epoch !== this.generation) return { cancelled: true }
     return this.enqueue(frame, true)
   }
+  cutoff(): number {
+    // 同毫秒刚截取的手动样本仍归入本次提交；其余边界保持左闭右开。
+    const latest = Math.max(-Infinity, ...this.records.filter((item) => item.analysisStatus !== 'complete' && item.at <= this.now()).map((item) => item.at))
+    return Math.max(this.now(), latest + 1)
+  }
+  refreshBatchWindows(): void {
+    for (const item of this.records) if (['pending', 'failed'].includes(item.analysisStatus)) {
+      const window = this.clock.window(item.at)
+      if (window) item.batchWindow = window
+    }
+    for (const job of this.captureQueue) job.batchWindow = this.clock.window(job.frame.at) ?? job.batchWindow
+  }
+  assignLegacyBatches(): void {
+    const unfinished = this.records.filter((item) => item.analysisStatus !== 'complete').sort((a, b) => a.at - b.at)
+    if (!unfinished.length) return
+    const anchor = unfinished[0].at; const period = this.settings.analysisWindowSec * 1000
+    let assigned = 0
+    for (const item of unfinished) if (!item.batchWindow) {
+      const start = anchor + Math.floor((item.at - anchor) / period) * period
+      item.batchWindow = this.clock.window(item.at) ?? { start, end: start + period }; assigned++
+    }
+    for (const item of unfinished) {
+      const window = item.batchWindow
+      if (!Number.isSafeInteger(window.start) || !Number.isSafeInteger(window.end) || window.end <= window.start
+        || window.end - window.start > 300000 || item.at < window.start || item.at >= window.end) throw new Error(`invalid observation batch window: ${item.id}`)
+    }
+    if (assigned) this.log('analysis.batch_metadata_assigned', { observations: assigned })
+  }
   pumpAnalysis(force = false) {
-    if (this.analysisTask || !this.analysisEnabled || this.disposed) return
+    if (!this.analysisEnabled || this.disposed) return
+    this.assignLegacyBatches()
+    if (force && !this.clock.open) {
+      const first = this.records.filter((item) => item.analysisStatus !== 'complete').sort((a, b) => a.at - b.at)[0]
+      this.clock.begin(this.clock.state.segments.length ? this.now() : first?.batchWindow.start ?? this.now(), this.settings.analysisWindowSec * 1000)
+    }
+    if (force && this.clock.open) {
+      this.clock.begin(this.cutoff(), this.settings.analysisWindowSec * 1000)
+      this.refreshBatchWindows()
+      void this.persist().catch((error) => this.fail('batches.save', error, true))
+    }
+    if (this.analysisTask) return
     // 重试只使用原批次，不能把故障期间新采集的画面混入，或因容量清理丢掉失败证据。
     if (!this.analysisRetry) {
       const failed = this.records.filter((item) => item.analysisStatus === 'failed').sort((a, b) => a.at - b.at)
       if (failed.length) {
-        const batch = failed.filter((item) => item.at < failed[0].at + this.settings.analysisWindowSec * 1000)
+        const batch = failed.filter((item) => item.batchWindow.start === failed[0].batchWindow.start && item.batchWindow.end === failed[0].batchWindow.end)
         this.analysisRetry = { ids: batch.map((item) => item.id), selectedIds: representatives(batch, Math.max(6, Math.ceil(this.settings.analysisWindowSec / 15))).map((item) => item.id), attempt: 1, at: this.now() }
       }
     }
     const retry = this.analysisRetry
     if (retry) {
       retry.ids = retry.ids.filter((id) => this.records.some((item) => item.id === id && item.analysisStatus !== 'complete'))
-      if (!retry.ids.length) { this.analysisRetry = null; return this.pumpAnalysis(force) }
+      if (!retry.ids.length) { this.analysisRetry = null; return this.pumpAnalysis() }
+      // 旧版重试可能跨窗，恢复时仍拆回最早的一批，其余失败记录留待下一批。
+      const first = this.records.filter((item) => retry.ids.includes(item.id)).sort((a, b) => a.at - b.at)[0]
+      retry.ids = retry.ids.filter((id) => this.records.some((item) => item.id === id && item.batchWindow.start === first.batchWindow.start && item.batchWindow.end === first.batchWindow.end))
       if (!force && this.now() < retry.at) {
         if (this.analysisTimer !== null) this.clearTimer(this.analysisTimer)
         this.analysisTimer = this.setTimer(() => { this.analysisTimer = null; this.pumpAnalysis() }, retry.at - this.now())
@@ -619,17 +697,18 @@ export class ScreenTrail {
     }
     const pending = this.records.filter((item) => item.analysisStatus === 'pending').sort((a, b) => a.at - b.at)
     if (!pending.length && !retry) return
-    force ||= pending.some((item) => item.reason === 'manual')
-    const windowMs = this.settings.analysisWindowSec * 1000
-    const due = retry ? retry.at : Math.max(pending[0].at + windowMs, this.lastModelCallAt === null ? 0 : this.lastModelCallAt + windowMs)
-    if (!retry && !force && this.now() < due) {
+    const window: AnalysisWindow = retry ? this.records.find((item) => retry.ids.includes(item.id)).batchWindow : pending[0].batchWindow
+    const due = retry ? retry.at : window.end
+    if (!retry && this.now() < due && !this.clock.closed(window)) {
       if (this.analysisTimer !== null) this.clearTimer(this.analysisTimer)
       this.analysisTimer = this.setTimer(() => { this.analysisTimer = null; this.pumpAnalysis() }, due - this.now()); return
     }
     if (this.analysisTimer !== null) this.clearTimer(this.analysisTimer)
     this.analysisTimer = null
-    const batch = retry ? this.records.filter((item) => retry.ids.includes(item.id)).sort((a, b) => a.at - b.at)
-      : force ? pending : pending.filter((item) => item.at < pending[0].at + windowMs)
+    const original = retry ? this.records.filter((item) => retry.ids.includes(item.id)).sort((a, b) => a.at - b.at)
+      : pending.filter((item) => item.batchWindow.start === window.start && item.batchWindow.end === window.end)
+    // 固定快照，避免采集回调随后延长 lastSeenAt，把未来几分钟带进已封口批次。
+    const batch = original.map((item) => ({ ...item, batchWindow: { ...window }, context: { ...item.context }, lastSeenAt: Math.min(item.lastSeenAt, window.end) }))
     let selected = retry ? retry.selectedIds.map((id) => batch.find((item) => item.id === id)).filter(Boolean)
       : representatives(batch, Math.max(6, Math.ceil(this.settings.analysisWindowSec / 15)))
     if (!selected.length) {
@@ -638,7 +717,8 @@ export class ScreenTrail {
       this.log('analysis.retry_reselected', { selectedIds: selected.map((item) => item.id) })
     }
     const version = this.analysisVersion; const controller = new AbortController(); this.controller = controller
-    this.activeIds = new Set(batch.map((item) => item.id)); for (const record of batch) record.analysisStatus = 'analyzing'
+    this.activeIds = new Set(batch.map((item) => item.id)); for (const record of original) record.analysisStatus = 'analyzing'
+    this.log('analysis.batch_started', { window, observationIds: batch.map((item) => item.id) })
     this.analysisTask = (async () => {
       const timeout = this.setTimer(() => controller.abort(Object.assign(new Error(`analysis timed out after ${ANALYSIS_TIMEOUT_MS}ms`), { code: 'ANALYSIS_TIMEOUT' })), ANALYSIS_TIMEOUT_MS)
       try {
@@ -960,7 +1040,7 @@ export class ScreenTrail {
       errorCode = signal.reason?.code === 'ANALYSIS_TIMEOUT' ? 'ANALYSIS_TIMEOUT' : error.code || (signal.aborted ? 'ANALYSIS_CANCELLED' : error instanceof SyntaxError ? 'INVALID_JSON' : 'ANALYSIS_FAILED')
       errorMessage = error.message || String(error); error.code = errorCode; error.message = `${errorMessage} [request ${requestId}]`; throw error
     } finally {
-      const diagnostic = { requestId, sessionId: this.analysisSessionId, at: startedAt, durationMs: this.now() - startedAt, ...selection, observationIds: batch.map((item) => item.id), selectedIds: selected.map((item) => item.id),
+      const diagnostic = { requestId, sessionId: this.analysisSessionId, batchWindow: batch[0]?.batchWindow, at: startedAt, durationMs: this.now() - startedAt, ...selection, observationIds: batch.map((item) => item.id), selectedIds: selected.map((item) => item.id),
         maxTokens, reasoningEffort: reasoningEffort ?? null, adapterDefaultEffort: adapterDefaultEffort ?? null, contextOwner: 'harness', ...context, contextBefore, contextAfter, compactions, decisions, ...response.metadata(),
         eventCommit: tools.receipt, toolCalls: tools.calls, outcome: errorCode === 'ANALYSIS_CANCELLED' ? 'cancelled' : errorCode ? 'failed' : 'complete', errorCode, errorMessage }
       this.log('analysis.finished', diagnostic); await this.saveDiagnostic(diagnostic, response.text(), diagnosticEpoch, input)
@@ -1020,9 +1100,9 @@ export class ScreenTrail {
     this.diagnosticEpoch += 1; this.pause(); await this.sampleTask; await this.analysisTask; await this.diagnosticWrites
     try { this.store.save({ records: [], clear: true, settings: { ...this.persistedSettings(), analysisRetry: null } }) }
     catch (error) { this.fail('history.clear', error, true); throw error }
-    this.records = []; this.analysisRetry = null; this.selector.reset(); this.lastModelCallAt = null
+    this.records = []; this.analysisRetry = null; this.clock = new BatchClock(); this.selector.reset(); this.lastModelCallAt = null
     await this.persist(); await this.collectImages(); await this.io.rm(this.diagnosticsDir, { recursive: true, force: true })
-    this.status.lastAnalysis = null; this.status.lastError = null; this.status.selfExcluded = false
+    this.status.lastAnalysis = null; this.status.lastError = null; this.status.selfExcluded = false; this.status.excludedApp = null
     for (const name of ['captures', 'keyframes', 'analyses', 'modelCalls', 'reusedImages', 'extended', 'skipped', 'excluded', 'coalesced', 'ignored']) this.status[name] = 0
     this.status.lastCaptureAt = this.status.lastAnalysisAt = null
   }
@@ -1046,7 +1126,7 @@ export class ScreenTrail {
       analyzing: Boolean(this.analysisTask), busy: Boolean(this.sampleTask || this.analysisTask), queueLength: this.records.filter((item) => item.analysisStatus === 'pending').length,
       captureQueueLength: this.captureQueue.length, captureSource: this.captureSource.state, sampleIntervalSec: this.settings.sampleIntervalSec, captureFps: 1 / this.settings.sampleIntervalSec, analysisWindowSec: this.settings.analysisWindowSec,
       imageCount: this.store?.imageCount() ?? 0, activityCount: this.store?.eventCount() ?? 0, retention: this.settings.retention, analysisMaxTokens: this.settings.analysisMaxTokens,
-      modelSettings: this.modelSettings(), hostModel: this.ctx.agentDefaultModel.currentSelection(),
+      excludedApps: this.settings.excludedApps, modelSettings: this.modelSettings(), hostModel: this.ctx.agentDefaultModel.currentSelection(),
       ...this.status, observations: this.records }
   }
   async dispose() {

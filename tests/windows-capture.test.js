@@ -18,6 +18,8 @@ function helper(mode = 'frame') {
     onFrame: (value) => frames.push(value), onError: (value) => errors.push(value), onPresence: (value) => presence.push(value),
     spawnProcess: (command, args, spawnOptions) => {
       const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter()
+      child.stdin = new EventEmitter(); child.commands = []
+      child.stdin.write = (line, callback) => { child.commands.push(JSON.parse(line)); callback() }
       let closed = false
       child.kill = () => { if (!closed) { closed = true; queueMicrotask(() => child.emit('close', 0)) } }
       child.send = (value) => child.stdout.emit('data', `${JSON.stringify(value)}\n`)
@@ -93,4 +95,46 @@ test('Windows native errors preserve their code and are reported to the recovery
   await settle()
   assert.equal(h.capture.state, 'failed'); assert.equal(h.errors.length, 1)
   assert.equal(h.errors[0].domain, 'WindowsCapture'); assert.equal(h.errors[0].code, 5)
+})
+
+test('Windows passes initial exclusions safely and updates the same process through stdin', async () => {
+  const h = helper()
+  const apps = ['win32:c:\\用户 文档\\private.exe']
+  await h.capture.setExcludedApps(apps)
+  await h.capture.start(); await settle()
+  const child = h.children[0]
+  const encoded = child.args[child.args.indexOf('-ExcludedAppsBase64') + 1]
+  assert.deepEqual(JSON.parse(Buffer.from(encoded, 'base64').toString('utf8')), apps)
+  await h.capture.setExcludedApps([])
+  assert.deepEqual(child.commands, [{ type: 'set-excluded-apps', apps: [] }])
+  assert.equal(h.children.length, 1)
+  assert.ok(h.capture.applicationArguments().includes('-ListApps'))
+  assert.ok(!h.capture.applicationArguments().includes('--list-apps'))
+  h.capture.stop(); await settle()
+})
+
+test('Windows single capture reports application exclusions distinctly from own panel', async () => {
+  const h = helper('none'); const capture = h.capture.once(); await settle()
+  h.children[0].send({ type: 'excluded', reason: 'app-list', at: Date.now(), context: { app: 'Mail' } })
+  await assert.rejects(capture, { code: 'APP_EXCLUDED' }); await settle()
+  assert.equal(h.frames.length, 0)
+})
+
+test('native UTF-8 frame protocol preserves titles split across stdout chunks', async () => {
+  const h = helper('none'); await h.capture.start(); await settle()
+  const message = frame(); message.context.title = '中文标题'
+  const bytes = Buffer.from(JSON.stringify(message) + '\n')
+  const boundary = bytes.indexOf(Buffer.from('中文')) + 1
+  h.children[0].stdout.emit('data', bytes.subarray(0, boundary))
+  h.children[0].stdout.emit('data', bytes.subarray(boundary))
+  assert.equal(h.frames[0].context.title, '中文标题')
+  h.capture.stop(); await settle()
+})
+
+test('Windows exclusion channel errors fail visibly and reach the recovery owner', async () => {
+  const h = helper(); await h.capture.start(); await settle()
+  h.children[0].stdin.emit('error', new Error('broken exclusion input'))
+  await settle()
+  assert.equal(h.capture.state, 'failed')
+  assert.equal(h.errors[0].message, 'broken exclusion input')
 })

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { StringDecoder } from 'node:string_decoder'
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
@@ -37,6 +38,7 @@ export function decodeFrame(message: any): CaptureFrame {
 
 /** 原生流保持运行，只有选中的帧落盘；不再启动输入监听或逐帧外部转换命令。 */
 export abstract class NativeCapture {
+  declare excludedApps: string[];
   declare root: string;
   declare log: CaptureOptions['log'];
   declare spawn: typeof spawn;
@@ -55,9 +57,10 @@ export abstract class NativeCapture {
   declare streamChild: ChildProcess | null;
   declare starting: Promise<void> | null;
 
-  constructor({ root, onFrame, onPresence, onError, log, maxDimension = 1600, sampleIntervalSec = 5, spawnProcess = spawn, setTimer = setTimeout, clearTimer = clearTimeout }: CaptureOptions) {
+  constructor({ root, onFrame, onPresence, onError, log, maxDimension = 1600, sampleIntervalSec = 5, excludedApps = [], spawnProcess = spawn, setTimer = setTimeout, clearTimer = clearTimeout }: CaptureOptions) {
     if (!Number.isSafeInteger(sampleIntervalSec) || sampleIntervalSec < 1) throw new Error('sampleIntervalSec must be a positive integer')
     Object.assign(this, { root, onFrame, onPresence, onError, log, maxDimension, sampleIntervalSec, spawn: spawnProcess, setTimer, clearTimer })
+    this.excludedApps = [...excludedApps]
     this.state = 'stopped'
     this.epoch = 0
     this.wakeTimer = null
@@ -67,6 +70,7 @@ export abstract class NativeCapture {
 
   abstract binary(): Promise<string>
   protected abstract arguments(single: boolean): string[]
+  applicationArguments(): string[] { return ['--list-apps'] }
 
   launch(single: true): Promise<CaptureFrame>;
   launch(single?: false): Promise<void>;
@@ -80,7 +84,8 @@ export abstract class NativeCapture {
       let failed = false
       let buffer = ''
       let detail = ''
-      const child = this.spawn(binary, this.arguments(single), { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+      const decoder = new StringDecoder('utf8')
+      const child = this.spawn(binary, this.arguments(single), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
       if (!single) this.streamChild = child
       this.jobs.add(child)
       const timer = this.setTimer(() => fail(new Error(this.recovering && !single
@@ -106,9 +111,11 @@ export abstract class NativeCapture {
         else this.onError(error)
       }
       child.stderr.on('data', (data) => { detail = `${detail}${data}`.slice(-16000) })
+      child.stdin.on('error', fail)
       child.stdout.on('data', (data) => {
         if (epoch !== this.epoch || failed) return
-        buffer += String(data)
+        // 中文窗口标题可能横跨 stdout 数据块，不能逐块直接转 UTF-8 字符串。
+        buffer += typeof data === 'string' ? data : decoder.write(data)
         if (buffer.length > 16 * 1024 * 1024) { fail(new Error('native capture protocol exceeded its size limit')); return }
         const lines = buffer.split('\n')
         buffer = lines.pop()
@@ -130,6 +137,7 @@ export abstract class NativeCapture {
             } else if (message.type === 'frame') {
               if (!ready) throw new Error('native frame arrived before ready')
               const frame = decodeFrame(message)
+              if (Number.isFinite(message.durationMs)) this.log('capture.sample', { durationMs: message.durationMs, jpegBytes: frame.jpeg.length })
               if (frame.context.title?.includes(SURFACE_MARKER)) throw new Error('native self-surface exclusion was bypassed')
               confirmStream()
               if (single) { cleanup(); settled = true; resolve(frame); child.kill() }
@@ -138,7 +146,8 @@ export abstract class NativeCapture {
               if (!Number.isFinite(message.at) || !message.context || typeof message.context !== 'object' || Array.isArray(message.context)) throw new Error('invalid native presence message')
               if (single && message.type === 'excluded') {
                 cleanup(); settled = true
-                reject(Object.assign(new Error('纪事自身页面已排除，请切换到其他窗口后再采集'), { code: 'SELF_SURFACE' }))
+                const appExcluded = message.reason === 'app-list'
+                reject(Object.assign(new Error(appExcluded ? '当前应用在排除名单中，不进行截图' : '纪事自身页面已排除，请切换到其他窗口后再采集'), { code: appExcluded ? 'APP_EXCLUDED' : 'SELF_SURFACE' }))
                 child.kill()
               } else {
                 if (ready) confirmStream()
@@ -174,7 +183,7 @@ export abstract class NativeCapture {
               if (typeof message.reason !== 'string' || !message.reason) throw new Error('invalid native diagnostic')
               this.log('capture.native_diagnostic', message)
             } else if (message.type === 'error') {
-              const suffix = typeof message.domain === 'string' && Number.isInteger(message.code) ? ` [${message.domain} ${message.code}]` : ''
+              const suffix = typeof message.domain === 'string' && (Number.isInteger(message.code) || typeof message.code === 'string') ? ` [${message.domain} ${message.code}]` : ''
               throw Object.assign(new Error(`${message.message || 'native capture failed'}${suffix}`), { domain: message.domain, code: message.code })
             }
             else throw new Error(`unknown native capture message: ${message.type}`)
@@ -205,6 +214,15 @@ export abstract class NativeCapture {
 
   once() { return this.launch(true) }
 
+  async setExcludedApps(apps: string[]): Promise<void> {
+    this.excludedApps = [...apps]
+    const input = this.streamChild?.stdin
+    if (!input || input.destroyed) return
+    // 只更新采集端规则，不重建流、取消分析或处理旧队列。
+    await new Promise<void>((resolve, reject) => input.write(`${JSON.stringify({ type: 'set-excluded-apps', apps })}\n`,
+      (error) => error ? reject(error) : resolve()))
+  }
+
   cancelWake() { if (this.wakeTimer !== null) this.clearTimer(this.wakeTimer); this.wakeTimer = null }
 
   stop() {
@@ -224,6 +242,7 @@ export class MacCapture extends NativeCapture {
   declare preparing: Promise<string> | null
   protected arguments(single: boolean): string[] {
     return [`--dimension=${this.maxDimension}`, `--sample-interval-sec=${this.sampleIntervalSec}`,
+      ...this.excludedApps.map((id) => `--exclude-app=${id}`),
       ...(!single && this.recovering ? ['--no-permission-prompt'] : []), ...(single ? ['--once'] : [])]
   }
   async binary(): Promise<string> {

@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 
 let surfaceMarker = "[dsh-screen-trail]"
 let once = CommandLine.arguments.contains("--once")
+let initialExcludedApps = Set(CommandLine.arguments.filter { $0.hasPrefix("--exclude-app=") }.map { String($0.dropFirst("--exclude-app=".count)) })
 let outputLock = NSLock()
 
 func send(_ value: [String: Any]) {
@@ -72,6 +73,44 @@ func context() -> [String: Any] {
     return Thread.isMainThread ? read() : DispatchQueue.main.sync(execute: read)
 }
 
+// 枚举应用身份不需要截屏，也不读取窗口内容。
+if CommandLine.arguments.contains("--list-apps") {
+    var seen = Set<String>()
+    let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+        .compactMap { app -> [String: String]? in
+            guard let id = app.bundleIdentifier, !id.isEmpty, seen.insert(id).inserted else { return nil }
+            return ["bundleId": id, "name": app.localizedName ?? id]
+        }.sorted { ($0["name"] ?? "") < ($1["name"] ?? "") }
+    send(["applications": apps]); exit(0)
+}
+
+func excludedReason(_ owner: [String: Any], apps: Set<String>) -> String? {
+    if (owner["title"] as? String ?? "").contains(surfaceMarker) { return "self-surface" }
+    if let id = owner["bundleId"] as? String, apps.contains(id) { return "app-list" }
+    return nil
+}
+
+func exclusionUpdate(_ line: String) -> Set<String> {
+    guard let data = line.data(using: .utf8),
+          let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          message["type"] as? String == "set-excluded-apps",
+          let apps = message["apps"] as? [String], apps.allSatisfy({ !$0.isEmpty }) else {
+        fail("Invalid application exclusion configuration")
+    }
+    return Set(apps)
+}
+
+if CommandLine.arguments.contains("--self-test-exclusions") {
+    let apps: Set<String> = ["test.private"]
+    precondition(excludedReason(["bundleId": "test.private"], apps: apps) == "app-list")
+    precondition(excludedReason(["bundleId": "test.editor"], apps: apps) == nil)
+    precondition(excludedReason(["bundleId": "test.private"], apps: []) == nil)
+    precondition(excludedReason(["title": "Harness \(surfaceMarker)"], apps: []) == "self-surface")
+    precondition(exclusionUpdate(#"{"type":"set-excluded-apps","apps":["test.private"]}"#) == apps)
+    precondition(exclusionUpdate(#"{"type":"set-excluded-apps","apps":[]}"#).isEmpty)
+    send(["type": "self-test-exclusions", "ok": true]); exit(0)
+}
+
 if CommandLine.arguments.contains("--self-test") {
     precondition("Harness \(surfaceMarker)".contains(surfaceMarker))
     precondition(!"Harness Chat".contains(surfaceMarker))
@@ -87,6 +126,18 @@ if CommandLine.arguments.contains("--self-test") {
 @available(macOS 12.3, *)
 // 帧和休眠状态只在 frameQueue 读写；每次亮屏由控制器重启辅助进程，不复用旧采集源。
 final class Capture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    var excludedApps = initialExcludedApps
+
+    func watchExclusionUpdates() {
+        guard !once else { return }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            while let line = readLine() {
+                let apps = exclusionUpdate(line)
+                guard let self = self else { return }
+                self.frameQueue.async { self.excludedApps = apps }
+            }
+        }
+    }
     var stream: SCStream?
     let frameQueue = DispatchQueue(label: "screen-trail.frames")
     var started = false
@@ -232,8 +283,8 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Send
             let owner = context()
             let at = Int64(now * 1000)
             // 页面在挂载时设置窗口标记；编码及模型请求之前就排除回放页面。
-            if (owner["title"] as? String ?? "").contains(surfaceMarker) {
-                send(["type": "excluded", "at": at, "context": owner, "reason": "self-surface"])
+            if let reason = excludedReason(owner, apps: excludedApps) {
+                send(["type": "excluded", "at": at, "context": owner, "reason": reason])
                 if once { exit(0) }
                 return
             }
@@ -327,6 +378,7 @@ let canRequestPermission = !CommandLine.arguments.contains("--no-permission-prom
 guard CGPreflightScreenCaptureAccess() || (canRequestPermission && CGRequestScreenCaptureAccess()) else { fail("Screen Recording permission is required for DeepSeek Harness or the Screen Trail helper. Enable it in System Settings, then restart recording.") }
 if #available(macOS 12.3, *) {
     let capture = Capture(dimension: dimension)
+    capture.watchExclusionUpdates()
     capture.watchScreen()
     Task {
         do { try await capture.start() }

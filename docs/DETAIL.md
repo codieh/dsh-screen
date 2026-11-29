@@ -2,7 +2,9 @@
 
 ## Capture
 
-A persistent macOS ScreenCaptureKit stream samples the primary display at a configurable interval, defaulting to once every five seconds. Enter a positive integer number of seconds in Sampling Interval; Enter or blur saves it across restarts. Changing it rebuilds capture without cancelling analysis. Idle messages extend presence without re-encoding images. There is no OCR, accessibility-body extraction, DOM parsing, input monitoring, audio or all-day video recording. Only application/window identity is read.
+Analysis batches use fixed time windows anchored at recording start. Excluded time, static visibility, slow requests and automatic recovery do not extend them. Analyse Now seals the current window and starts a fresh period at the click time, even while another request is running. Completed windows and the current partial window remain separate ordered requests; retries retain their original candidates. Pause seals work and a new start resets the clock. Empty windows require no new screenshots or model calls. Input snapshots cap observation end times at the batch boundary. Clock segments and candidate windows persist in SQLite settings/observation metadata without changing the schema. Event merging and native conversation reuse remain independent of batch boundaries.
+
+A persistent macOS ScreenCaptureKit stream or Windows PowerShell/C# helper samples the primary display at a configurable interval, defaulting to once every five seconds. Enter a positive integer number of seconds in Sampling Interval; Enter or blur saves it across restarts. Changing it rebuilds capture without cancelling analysis. Idle messages extend presence without re-encoding images. There is no OCR, accessibility-body extraction, DOM parsing, input monitoring, audio or all-day video recording. Only application/window identity is read. Windows uses normalized executable paths for exclusions and checks rules before copying screen pixels; see [Windows notes](WINDOWS.md).
 
 Simple RGB filtering removes near-duplicate candidates. JPEG files share SHA-256 content IDs, but A-to-B-to-A remains three raw occurrences. Every five minutes, up to twenty representative frames are selected by time alone: retain the first and last, then choose the nearest unselected candidate to each evenly spaced target between them, breaking ties toward the earlier candidate. Send all candidates when within budget and preserve chronological order. The budget scales with the configured interval from six to twenty. Identical images upload once.
 
@@ -15,6 +17,12 @@ Use write_events with create/update/merge/delete actions and real IDs from tool 
 Unused candidates are removed after successful analysis, and unreferenced local JPEGs are collected. Failed batches retain evidence for manual retry. The model can use some images or acknowledge a batch with no event changes. Invalid IDs, missing labels/summaries and invalid merge/cover contracts produce explicit errors.
 
 The main list shows goals with expandable phase details and evidence. The model picks a meaningful main cover or keeps the old cover for supporting work. Capture Evidence shows pending/failed candidates and retained assigned observations. Analyse Now can run early on queued images; it does not capture the recorder page.
+
+## Application Exclusion List
+
+Open App capture exclusions in the panel, search and check running applications, then select Save changes. Review or remove exclusions on the left. Unsaved changes are marked and can be discarded. Refresh apps after opening an application that is missing. Settings persist as bundle IDs in SQLite settings.excludedApps; the default is empty and an initial excludedApps configuration is also supported. Listing applications reads identities only, without recording the screen or asking for recording permission.
+
+Only the native sampling layer checks the list. A matching foreground app skips JPEG creation and reports excluded/app-list; idle samples follow the same rule. Background windows are not filtered. Updates travel over the capture process control channel without restarting capture, cancelling analysis, clearing existing candidates/events or changing sessions. There is no second list check in the backend or model-input path. Removing an app and saving allows subsequent captures again.
 
 ## Self-Surface Exclusion
 
@@ -80,6 +88,12 @@ The panel provides model and reasoning selectors with explicit Save. Models come
 
 Run `npm test`. Tests use simulated screens and model responses to cover sampling, selection, event tools, SQLite transactions, date paging, resource cleanup and host-session interfaces. They do not call cloud models or record the screen.
 
+## Remote Installation
+
+In desktop Harness, choose Add plugin and enter `https://github.com/codieh/dsh-screen-trail`. No manual clone or TypeScript build is needed. Git installation downloads the repository, installs build dependencies and runs the existing prepack/build scripts to produce dist/. If Harness shows Install scripts need permission, review the package and choose Allow these scripts and retry only if you trust it.
+
+For dsh web, run `dsh plugin --profile web add github:codieh/dsh-screen-trail`. If pnpm reports ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED, merge the exact package key from that error into allowBuilds in the indicated profile's pnpm-workspace.yaml, then retry. Do not disable script approval globally. See README for local development and prebuilt .tgz installation. Installation does not start recording.
+
 ## TypeScript Development
 
 This branch extends the existing src/dist layout with the current SQLite store, event tools, date tabs and automatic recovery. Run npm ci and npm run build before loading a local checkout. Builds emit JavaScript, declarations and source maps; public export names remain unchanged. The capture module resolves the Swift source from the package's native/ directory.
@@ -90,4 +104,4 @@ npm test and npm pack build automatically. Build first if using npm pack --ignor
 
 ## CI
 
-Pushes, pull requests and manual dispatch run one Node.js 24 / Apple Silicon macOS 15 job: locked build dependencies, type checks, build and unit/package checks, Swift compilation, native no-capture self-tests, then an installable package artifact. Failures block later steps; reports upload on test failure.
+Pushes, pull requests and manual dispatch run Node.js 24 jobs on macOS 15 and Windows. macOS runs the full unit/package suite, Swift compilation and native no-capture self-tests. Windows runs shared protocol/selection tests and the C# synthetic-frame/exclusion self-check, without capturing the desktop. Both jobs produce installable package artifacts; native Windows desktop behavior still needs manual verification.

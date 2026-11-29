@@ -2,7 +2,7 @@ import { ScreenTrail } from './trail.js'
 import type { HostContext } from './host.js'
 import type { PluginConfig } from './types.js'
 import type { IncomingMessage, ServerResponse, RequestListener } from 'node:http'
-interface ControlRequest { action?: string; id?: string; intervalSec?: unknown; settings?: import('./types.js').ModelSettings; permission?: string }
+interface ControlRequest { action?: string; id?: string; intervalSec?: unknown; settings?: import('./types.js').ModelSettings; permission?: string; excludedApps?: string[] }
 export type * from './types.js'
 export type { HostContext, NativeAgent } from './host.js'
 
@@ -114,6 +114,7 @@ export function registerRoutes(ctx: HostContext, trail: ScreenTrail) {
         }
         case 'setSampleInterval': await trail.setSampleInterval(Number(body.intervalSec)); break
         case 'setModelSettings': await trail.setModelSettings(body.settings); break
+        case 'setExcludedApps': await trail.setExcludedApps(body.excludedApps); break
         case 'openPermission': await trail.openPermission(body.permission || 'screen'); break
         default: send(response, 400, { ok: false, error: 'unknown action' }); return
       }
@@ -134,6 +135,12 @@ export function registerRoutes(ctx: HostContext, trail: ScreenTrail) {
       trail.log('model_settings.read_failed', { endpoint, message: error.message })
       send(response, 500, { ok: false, error: error.message })
     }
+  })
+  register('applications', async (request, response) => {
+    if (!admit(request, response)) return
+    if (!['GET', 'HEAD'].includes(request.method)) { send(response, 405, { ok: false, error: 'method not allowed' }); return }
+    try { await trail.assertReady(); send(response, 200, await trail.listApplications()) }
+    catch (error) { trail.log('applications.list_failed', { message: error.message }); send(response, 500, { ok: false, error: error.message }) }
   })
   register('image', async (request, response) => {
     if (!admit(request, response)) return

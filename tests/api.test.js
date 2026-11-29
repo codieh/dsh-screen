@@ -42,6 +42,37 @@ test('API rejects remote, cross-origin and malformed control requests', async (t
   assert.equal((await host.request('control', { method: 'POST', body: null })).code, 400)
 })
 
+test('application list and exclusion controls use native identities without a generation request', async (t) => {
+  const host = await apiHost(t)
+  host.trail.run = async (_binary, args) => {
+    assert.deepEqual(args, ['--list-apps'])
+    return JSON.stringify({ applications: [{ bundleId: 'test.private', name: 'Private' }] })
+  }
+  const apps = JSON.parse((await host.request('applications')).data)
+  assert.deepEqual(apps.applications, [{ bundleId: 'test.private', name: 'Private' }])
+  const saved = await host.request('control', { method: 'POST', body: { action: 'setExcludedApps', excludedApps: ['test.private'] } })
+  assert.equal(saved.code, 200); assert.deepEqual(JSON.parse(saved.data).excludedApps, ['test.private'])
+  assert.equal(host.requests.length, 0); assert.equal(host.state().captures, 0)
+  assert.equal((await host.request('applications', { peer: '10.0.0.1' })).code, 403)
+  host.trail.run = async () => '{'
+  assert.equal((await host.request('applications')).code, 500)
+})
+
+test('application enumeration uses the selected backend arguments rather than Swift flags', async (t) => {
+  const host = await apiHost(t)
+  const args = ['-NoProfile', '-File', 'C:\\插件\\capture-windows.ps1', '-ListApps']
+  host.trail.captureSource.applicationArguments = () => args
+  host.trail.run = async (_binary, actual) => {
+    assert.deepEqual(actual, args)
+    return JSON.stringify({ applications: [{ bundleId: 'win32:c:\\editor.exe', name: 'Editor' }] })
+  }
+  const result = await host.request('applications')
+  assert.equal(result.code, 200)
+  assert.equal(JSON.parse(result.data).applications[0].name, 'Editor')
+  assert.equal(host.state().captures, 0)
+  assert.equal(host.requests.length, 0)
+})
+
 test('state contains no event history and the date endpoint validates dates and pages', async (t) => {
   const host = await apiHost(t)
   await host.trail.manualCapture(); await host.settle()

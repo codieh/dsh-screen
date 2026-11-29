@@ -111,7 +111,7 @@ test('real plugin initialization clears legacy files once, preserves preferences
     sampleIntervalSec: 15, modelSettings: { provider: '', model: '', reasoningEffort: null } }))
   await writeFile(path.join(root, 'shots', 'legacy.jpg'), 'old screenshot'); await writeFile(path.join(root, 'native', 'keep-helper'), 'native')
   const h = await createHost(); t.after(h.dispose)
-  const createCapture = () => ({ state: 'stopped', stop() {}, start() { throw new Error('must not capture') } })
+  const createCapture = () => ({ state: 'stopped', stop() {}, setExcludedApps: async () => {}, start() { throw new Error('must not capture') } })
   let trail = new ScreenTrail(h.ctx, {}, { home, createCapture })
   assert.equal(await trail.ready, true); assert.equal(trail.state().sampleIntervalSec, 15)
   assert.equal(trail.analysisSessionId, null); assert.equal(trail.store.setting('legacyResetPending'), false)
@@ -133,7 +133,7 @@ test('interrupted legacy cleanup reports failure and resumes explicitly on the n
   const root = path.join(home, '.dsh', 'screen-trail'); await mkdir(root, { recursive: true })
   await writeFile(path.join(root, 'state.json'), JSON.stringify({ records: [], sampleIntervalSec: 25 }))
   const h = await createHost(); t.after(h.dispose)
-  const createCapture = () => ({ state: 'stopped', stop() {} })
+  const createCapture = () => ({ state: 'stopped', stop() {}, setExcludedApps: async () => {} })
   const io = { ...fs, rm: async (file, options) => { if (file.endsWith('state.json')) throw new Error('legacy cleanup denied'); return fs.rm(file, options) } }
   const failed = new ScreenTrail(h.ctx, {}, { home, createCapture, fs: io })
   assert.equal(await failed.ready, false); assert.match(failed.state().lastError, /legacy cleanup denied/)

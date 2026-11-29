@@ -16,6 +16,10 @@ export class WindowsCapture extends NativeCapture {
   protected arguments(single: boolean): string[] {
     // ExecutionPolicy 仅作用于子进程，不修改用户或机器的 PowerShell 配置。
     return ['-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', this.script,
-      '-Dimension', String(this.maxDimension), '-SampleIntervalSec', String(this.sampleIntervalSec), ...(single ? ['-Once'] : [])]
+      '-Dimension', String(this.maxDimension), '-SampleIntervalSec', String(this.sampleIntervalSec),
+      '-ExcludedAppsBase64', Buffer.from(JSON.stringify(this.excludedApps)).toString('base64'), ...(single ? ['-Once'] : [])]
+  }
+  applicationArguments(): string[] {
+    return ['-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', this.script, '-ListApps']
   }
 }
