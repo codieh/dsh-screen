@@ -249,11 +249,14 @@ window.__ModuleLoader__.load({
 .st-page :focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:2px; }
 /* 展开后头部会出现滚动条；始终预留其宽度，避免顶部控件因可用宽度变化而换行。
    将内边距计入高度上限，确保窄屏下仍能访问时间线。 */
-.st-head { flex:none; box-sizing:border-box; max-height:70%; overflow:auto; scrollbar-gutter:stable; padding:calc(28px + var(--dsh-frame-top-clearance, 0px)) clamp(24px,4vw,48px) 14px;
+.st-head { --st-head-top:calc(28px + var(--dsh-frame-top-clearance, 0px)); position:relative;
+  flex:none; box-sizing:border-box; max-height:70%; overflow:auto; scrollbar-gutter:stable; padding:var(--st-head-top) clamp(24px,4vw,48px) 14px;
   border-bottom:0.5px solid var(--dsw-alias-border-l1);
   background:var(--dsw-alias-bg-base); }
+/* 通过宿主标记恢复原生拖窗，只占顶部留白与标题，不覆盖设置和操作控件。 */
+.st-window-drag { position:absolute; inset:0 0 auto; height:var(--st-head-top); user-select:none; }
 .st-headrow { display:flex; flex-wrap:wrap; align-items:center; gap:10px 12px; max-width:960px; margin:0 auto; }
-.st-titleblock { display:flex; flex-direction:column; min-width:0; margin-right:auto; }
+.st-titleblock { display:flex; flex-direction:column; min-width:0; margin-right:auto; user-select:none; }
 .st-title { margin:0; font-size:20px; line-height:28px; font-weight:500; letter-spacing:-0.01em; }
 .st-intro { margin:2px 0 0; font-size:12px; line-height:18px; color:var(--dsw-alias-label-secondary); max-width:54ch; }
 .st-status { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px; border-radius:13px;
@@ -788,8 +791,9 @@ label.st-exclusion-row { cursor:pointer; }
       return h('div', { className: 'st-page', ref: pageRef, 'data-screen-trail-surface': true },
         h('style', { key: 'style' }, CSS),
         h('header', { className: 'st-head' },
+          h('div', { className: 'st-window-drag', 'data-window-drag': true, 'aria-hidden': true }),
           h('div', { className: 'st-headrow' },
-            h('div', { className: 'st-titleblock' },
+            h('div', { className: 'st-titleblock', 'data-window-drag': true },
               h('h1', { className: 'st-title' }, t('title')),
               h('p', { className: 'st-intro' }, t('intro')),
             ),
@@ -994,6 +998,7 @@ label.st-exclusion-row { cursor:pointer; }
         ),
         preview && h('div', {
           className: 'st-preview',
+          'data-window-drag-exclude': true,
           key: 'preview',
           role: 'dialog',
           'aria-modal': 'true',

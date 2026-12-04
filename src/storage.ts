@@ -1,4 +1,4 @@
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite'
 import type { Activity, Observation, StoredObservation, Settings, StoreOptions, JournalWrite, DayQuery, DayPage, StoredQuery, StoredSummary } from './types.js'
 
 interface ObservationRow { id: string; image_id: string; at: number; last_seen_at: number; context_json: string; trigger: string;
@@ -21,6 +21,9 @@ export class JournalStore {
   declare log: NonNullable<StoreOptions['log']>;
   declare db: any;
   declare fresh: boolean;
+  private counters: { images: number; events: number; version: number; changes: number } | null = null
+  declare private countStamp: StatementSync;
+  declare private countQuery: StatementSync;
 
   constructor(file: string, { now = Date.now, log = () => {} }: StoreOptions = {}) {
     this.now = now; this.log = log
@@ -63,6 +66,8 @@ export class JournalStore {
         this.setSetting('journalRevision', 0)
       }, 'schema')
       if (!Number.isSafeInteger(this.revision) || this.revision < 0) throw new Error('invalid journal revision')
+      this.countStamp = this.db.prepare('SELECT total_changes() AS changes, data_version AS version FROM pragma_data_version')
+      this.countQuery = this.db.prepare('SELECT (SELECT COUNT(DISTINCT image_id) FROM observations) AS images, (SELECT COUNT(*) FROM events) AS events')
       this.log('database.opened', { version: 1, fresh: this.fresh })
     } catch (error) { this.db.close(); throw error }
   }
@@ -130,10 +135,20 @@ export class JournalStore {
   getEvent(id: string): Activity | null { return this.hydrate(this.row<EventRow>('SELECT * FROM events WHERE id=?', id)) }
   // 仅供显式导出及测试快照；页面与模型查询不加载全部历史。
   allEvents(): Activity[] { return this.rows<EventRow>('SELECT * FROM events ORDER BY started_at DESC, id DESC').map((row) => this.hydrate(row)!) }
-  eventCount(): number { return this.row<{ n: number }>('SELECT COUNT(*) AS n FROM events')!.n }
+  // 同连接写入看 total_changes，其他连接提交看 data_version；只缓存未改动数据库的统计。
+  private counts(): { images: number; events: number } {
+    const stamp = this.countStamp.get() as { version: number; changes: number }
+    const reusable = !this.db.isTransaction
+    if (reusable && this.counters?.version === stamp.version && this.counters.changes === stamp.changes) return this.counters
+    const counts = this.countQuery.get() as { images: number; events: number }
+    // 事务中的统计不缓存，避免回滚后保留未提交的计数。
+    this.counters = reusable ? { ...counts, ...stamp } : null
+    return counts
+  }
+  eventCount(): number { return this.counts().events }
   referencedObservationIds(): Set<string> { return new Set(this.rows<{ id: string }>('SELECT DISTINCT observation_id AS id FROM event_observations').map((row) => row.id)) }
   imageIds(): Set<string> { return new Set(this.rows<{ id: string }>('SELECT DISTINCT image_id AS id FROM observations').map((row) => row.id)) }
-  imageCount(): number { return this.row<{ n: number }>('SELECT COUNT(DISTINCT image_id) AS n FROM observations')!.n }
+  imageCount(): number { return this.counts().images }
   hasImage(id: string): boolean { return Boolean(this.row('SELECT 1 FROM observations WHERE image_id=? LIMIT 1', id)) }
   putEvent(item: Activity): void {
     for (const frame of item.evidence) {

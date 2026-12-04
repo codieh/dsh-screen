@@ -15,6 +15,48 @@ function event(id, at, end = at) {
 }
 function memory(t) { const store = new JournalStore(':memory:'); t.after(() => store.close()); return store }
 
+test('unchanged status counters reuse one scan and invalidate after writes, deletes and clear', (t) => {
+  const store = memory(t)
+  let scans = 0
+  const get = store.countQuery.get.bind(store.countQuery)
+  store.countQuery.get = (...args) => { scans++; return get(...args) }
+  assert.equal(store.imageCount(), 0); assert.equal(store.eventCount(), 0)
+  for (let i = 0; i < 100; i++) { assert.equal(store.imageCount(), 0); assert.equal(store.eventCount(), 0) }
+  assert.equal(scans, 1)
+  const saved = event('counted', 1000)
+  store.save({ events: [saved] })
+  assert.equal(store.eventCount(), 1); assert.equal(store.imageCount(), 1)
+  assert.equal(scans, 2)
+  store.save({ deletedIds: [saved.id] })
+  assert.equal(store.eventCount(), 0); assert.equal(store.imageCount(), 0)
+  store.save({ events: [saved] }); store.save({ clear: true })
+  assert.equal(store.eventCount(), 0); assert.equal(store.imageCount(), 0)
+})
+
+test('counts inside a rolled-back transaction never poison subsequent status reads', (t) => {
+  const store = memory(t)
+  assert.equal(store.imageCount(), 0)
+  assert.throws(() => store.transaction(() => {
+    store.putEvent(event('rollback-count', 1000))
+    assert.equal(store.eventCount(), 1); assert.equal(store.imageCount(), 1)
+    throw new Error('rollback counters')
+  }), /rollback counters/)
+  assert.equal(store.eventCount(), 0); assert.equal(store.imageCount(), 0)
+})
+
+test('another SQLite connection invalidates cached counts on commit', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'screen-trail-counts-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const file = path.join(root, 'journal.sqlite')
+  const first = new JournalStore(file); const second = new JournalStore(file)
+  t.after(() => { first.close(); second.close() })
+  assert.equal(first.eventCount(), 0)
+  second.save({ events: [event('external', 1000)] })
+  assert.equal(first.eventCount(), 1); assert.equal(first.imageCount(), 1)
+  second.save({ clear: true })
+  assert.equal(first.eventCount(), 0); assert.equal(first.imageCount(), 0)
+})
+
 test('a real SQLite file preserves events, evidence and settings across reopen', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'screen-trail-db-')); t.after(() => rm(root, { recursive: true, force: true }))
   const file = path.join(root, 'journal.sqlite'); const [at] = dayBounds('2026-11-24')
