@@ -488,7 +488,7 @@ export class ScreenTrail {
     this.clock.begin(this.now(), this.settings.analysisWindowSec * 1000); this.refreshBatchWindows()
     const epoch = this.generation
     try {
-      await this.prune(); await this.persist(); this.pumpAnalysis()
+      await this.prune(); this.pumpAnalysis()
       if (this.unfinishedCount() >= this.pendingCapacity()) this.holdCapture(); else await this.resumeCapture()
       if (!this.running && this.status.lastError) throw new Error(this.status.lastError)
       this.log('recording.started', { sampleIntervalSec: this.settings.sampleIntervalSec, analysisWindowSec: this.settings.analysisWindowSec })
@@ -731,7 +731,7 @@ export class ScreenTrail {
         this.analysisRecoveryError = null
         this.analysisRetry = null
         this.finishEventBatch(batch, selected, result.usedObservationIds)
-        this.activeIds.clear(); await this.prune(); await this.persist()
+        this.activeIds.clear(); await this.prune()
         this.log('analysis.completed', { observations: batch.length, selectedIds: selected.map((item) => item.id), activities: result.activities.length, ignored: result.ignoredObservationIds.length })
       } catch (error) {
         // 超时与提交可能在同一轮发生；以已落库状态为准，不能重新播放已保存的业务操作。
@@ -745,7 +745,7 @@ export class ScreenTrail {
           this.log('analysis.retry_scheduled', { attempt, delayMs, observationIds: this.analysisRetry.ids })
         }
         this.fail('analysis', error); this.analysisRecoveryError = this.status.lastError
-        this.activeIds.clear(); await this.prune(); await this.persist()
+        this.activeIds.clear(); await this.prune()
       } finally { this.clearTimer(timeout); this.controller = null; this.activeIds.clear() }
     })().catch((error) => {
       // 存储/诊断自身失败也不能把本批永久留在 analyzing 状态。

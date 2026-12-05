@@ -71,6 +71,30 @@ function text(tree) {
   return tree.children.map(text).join(' ')
 }
 
+test('native window drag stays in top clearance and title without covering settings or preview', () => {
+  const nodes = allNodes(renderPanel({ ready: true, records: [], observations: [], excludedApps: ['test.private'] }))
+  const regions = nodes.filter((node) => node.props['data-window-drag'])
+  assert.equal(regions.length, 2)
+  const band = regions.find((node) => node.props.className === 'st-window-drag')
+  const title = regions.find((node) => node.props.className === 'st-titleblock')
+  assert.equal(band.props['aria-hidden'], true)
+  assert.equal(band.children.length, 0)
+  assert.ok(text(title).includes('屏幕纪事'))
+  for (const region of regions) {
+    assert.ok(!allNodes(region).some((node) => ['button', 'input', 'select', 'textarea', 'details', 'label'].includes(node.type)))
+    assert.ok(!allNodes(region).some((node) => ['ModelSettings', 'ExclusionSettings'].includes(node.type?.name)))
+  }
+  for (const name of ['st-page', 'st-head', 'st-body', 'st-dates']) {
+    assert.equal(nodes.find((node) => node.props.className === name).props['data-window-drag'], undefined)
+  }
+  assert.match(source, /\.st-window-drag\s*\{[^}]*height:\s*var\(--st-head-top\)/)
+  assert.match(source, /padding:\s*var\(--st-head-top\)/)
+  // 恢复拖动不能回退后来修复的设置滚动与稳定布局。
+  assert.match(source, /\.st-head\s*\{[^}]*max-height:70%;\s*overflow:auto;\s*scrollbar-gutter:stable/)
+  const preview = renderPanel({ ready: true, records: [], observations: [] }, { values: new Map([[4, 'preview-image']]) })
+  assert.equal(allNodes(preview).find((node) => node.props.className === 'st-preview').props['data-window-drag-exclude'], true)
+})
+
 test('model settings form provides model, reasoning and explicit save controls', () => {
   const tree = renderPanel({ ready: true, records: [], observations: [],
     modelSettings: { provider: 'mock', model: 'vision', reasoningEffort: 'low' } })
