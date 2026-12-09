@@ -1,8 +1,13 @@
 interface Window { __ModuleLoader__: { load(entry: { id: string; factory(require: (id: string) => any): unknown }): void } }
 type PanelState = ReturnType<import('./trail.js').ScreenTrail['state']>
-type EventPage = import('./types.js').DayPage & { pages: number }
+type EventPage = import('./types.js').DayPage & { pages: number; enteringIds?: string[] }
 type ModelDetails = Awaited<ReturnType<import('./trail.js').ScreenTrail['modelDetails']>>
 type ModelCatalog = Awaited<ReturnType<import('./trail.js').ScreenTrail['modelCatalog']>>['models']
+type SettingsSection = 'capture' | 'model' | 'privacy' | 'advanced'
+type PreviewFrame = { id: string; at: number; title: string; aliases: string[] }
+type PreviewImage = { id: string; src: string; frame?: PreviewFrame }
+type DateTabSnapshot = { date: string; left: number; width: number; content: import('react').ReactNode }
+type DateTabExit = DateTabSnapshot & { delta: number; easing: string }
 window.__ModuleLoader__.load({
   id: '@local/dsh-screen-trail',
   factory(require) {
@@ -19,6 +24,17 @@ window.__ModuleLoader__.load({
     const EN = {
       panel: 'Screen trail',
       title: 'Screen trail',
+      advanced: 'Advanced',
+      previousImage: 'Previous screenshot', nextImage: 'Next screenshot', previewHint: 'Use arrow keys to browse · Esc to close',
+      imageUnavailable: 'Screenshot could not be loaded.',
+      loadingImage: 'Loading screenshot…',
+      settings: 'Settings', closeSettings: 'Close settings', captureSettings: 'Capture', privacySettings: 'Privacy and exclusions',
+      runtimeDetails: 'Runtime details', dangerZone: 'Delete records',
+      unsavedChanges: 'Unsaved changes',
+      savedSetting: 'Saved', savingSetting: 'Saving…', saveSettingFailed: 'Not saved. Check the error and retry.',
+      modelSaved: 'Model settings saved · applies to the next batch',
+      modelDraft: 'Unsaved model changes',
+      manageApps: 'Manage', collapseApps: 'Collapse', allApps: 'All apps', filterApps: 'Filter applications', notRunning: 'Not running',
       intro: 'Samples the primary display at your chosen interval (5 seconds by default). Every 5 minutes, up to 20 representative images become activities. Low-value images are discarded. This recorder page is excluded.',
       start: 'Start',
       stop: 'Pause',
@@ -105,8 +121,6 @@ window.__ModuleLoader__.load({
       analysisUsage: 'Output tokens / budget',
       emptyTitle: 'Nothing captured yet',
       emptyBody: 'Start observing, then switch to another window. This page will not record itself. Representative images are analysed together into activities.',
-      emptyNote: 'macOS asks for Screen Recording permission on the first capture.',
-      windowsNote: 'Windows captures your primary display in the signed-in desktop. Unlock the desktop to resume recording.',
       windowsPermissionBody: 'Windows capture requires an unlocked interactive desktop. Security and sign-in screens are not captured.',
       windowsPermissionTitle: 'Waiting for the Windows desktop',
       permissionTitle: 'Screen Recording permission is required',
@@ -132,6 +146,17 @@ window.__ModuleLoader__.load({
     const ZH = {
       panel: '屏幕纪事',
       title: '屏幕纪事',
+      advanced: '高级',
+      previousImage: '上一张截图', nextImage: '下一张截图', previewHint: '方向键切换 · Esc 关闭',
+      imageUnavailable: '截图加载失败。',
+      loadingImage: '正在读取截图…',
+      settings: '设置', closeSettings: '关闭设置', captureSettings: '采集', privacySettings: '隐私与排除',
+      runtimeDetails: '运行详情', dangerZone: '删除记录',
+      unsavedChanges: '有未保存的更改',
+      savedSetting: '已保存', savingSetting: '保存中…', saveSettingFailed: '未保存，请查看错误后重试。',
+      modelSaved: '模型设置已保存 · 下一批生效',
+      modelDraft: '模型有未保存的更改',
+      manageApps: '管理', collapseApps: '收起', allApps: '全部', filterApps: '筛选应用', notRunning: '未运行',
       intro: '按自定义间隔采样主屏，默认每 5 秒一次；每 5 分钟选最多 20 张图整理为事件，无价值画面直接舍弃。纪事自身页面不采集。',
       start: '开始记录',
       stop: '暂停',
@@ -140,7 +165,7 @@ window.__ModuleLoader__.load({
       confirmClear: '暂停并清空全部记录？',
       yes: '清空',
       no: '取消',
-      interval: '分析间隔',
+      interval: '分析周期',
       seconds: '秒',
       minutes: '分钟',
       oneMinute: '分钟',
@@ -218,8 +243,6 @@ window.__ModuleLoader__.load({
       analysisUsage: '输出 token / 预算',
       emptyTitle: '还没有记录',
       emptyBody: '开始后请切换到其他窗口，本页面不会采集自己。模型会将多张代表图合并理解为一段活动。',
-      emptyNote: '首次截屏时 macOS 会请求“屏幕录制”权限。',
-      windowsNote: 'Windows 采集当前登录桌面的主屏；锁屏后等待解锁，不需要 Swift 或 macOS 录屏授权。',
       windowsPermissionBody: 'Windows 采集需要已解锁的交互式桌面，不采集登录界面或安全桌面。',
       windowsPermissionTitle: '等待 Windows 桌面可用',
       permissionTitle: '需要“屏幕录制”权限',
@@ -242,167 +265,287 @@ window.__ModuleLoader__.load({
       closeImage: '关闭截图',
     }
 
+    // 视觉令牌直接继承 DSH，跟随宿主主题及用户字体，不维护插件自己的品牌配色。
     const CSS = `
-.st-page { display:flex; flex-direction:column; width:100%; height:100%; min-height:0; overflow:hidden;
-  background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-primary);
-  font-size:14px; line-height:1.6; }
-.st-page :focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:2px; }
-/* 展开后头部会出现滚动条；始终预留其宽度，避免顶部控件因可用宽度变化而换行。
-   将内边距计入高度上限，确保窄屏下仍能访问时间线。 */
-.st-head { --st-head-top:calc(28px + var(--dsh-frame-top-clearance, 0px)); position:relative;
-  flex:none; box-sizing:border-box; max-height:70%; overflow:auto; scrollbar-gutter:stable; padding:var(--st-head-top) clamp(24px,4vw,48px) 14px;
-  border-bottom:0.5px solid var(--dsw-alias-border-l1);
-  background:var(--dsw-alias-bg-base); }
-/* 通过宿主标记恢复原生拖窗，只占顶部留白与标题，不覆盖设置和操作控件。 */
+.st-page {
+  --st-base:var(--dsw-alias-bg-base);
+  --st-ink:var(--dsw-alias-label-primary); --st-muted:var(--dsw-alias-label-secondary);
+  --st-accent:var(--dsw-alias-brand-primary);
+  --st-tint:var(--dsw-alias-interactive-bg-hover);
+  --st-line:var(--dsw-alias-border-l2);
+  --st-card:var(--dsw-alias-bg-layer-1);
+  --st-sans:var(--dsw-font-family);
+  --st-ease:var(--ds-ease-in-out);
+  display:flex; flex-direction:column; width:100%; height:100%; min-height:0; overflow:hidden;
+  background:var(--st-base); color:var(--st-ink); font:14px/1.65 var(--st-sans);
+}
+.st-page *, .st-page *::before, .st-page *::after { box-sizing:border-box; }
+.st-page :focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); outline-offset:2px; }
+.st-page button, .st-page input, .st-page select { font-family:inherit; }
+.st-page button { -webkit-tap-highlight-color:transparent; }
+.st-head { --st-head-top:calc(28px + var(--dsh-frame-top-clearance,0px)); position:relative;
+  flex:none; max-height:70%; overflow:auto; scrollbar-gutter:stable;
+  padding:var(--st-head-top) clamp(20px,4vw,48px) 0; }
 .st-window-drag { position:absolute; inset:0 0 auto; height:var(--st-head-top); user-select:none; }
-.st-headrow { display:flex; flex-wrap:wrap; align-items:center; gap:10px 12px; max-width:960px; margin:0 auto; }
-.st-titleblock { display:flex; flex-direction:column; min-width:0; margin-right:auto; user-select:none; }
-.st-title { margin:0; font-size:20px; line-height:28px; font-weight:500; letter-spacing:-0.01em; }
-.st-intro { margin:2px 0 0; font-size:12px; line-height:18px; color:var(--dsw-alias-label-secondary); max-width:54ch; }
-.st-status { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px; border-radius:13px;
-  font-size:12px; color:var(--dsw-alias-label-secondary);
-  background:var(--dsw-alias-bg-layer-2); border:0.5px solid var(--dsw-alias-border-l1); white-space:nowrap; }
-.st-dot { width:7px; height:7px; border-radius:50%; background:var(--dsw-alias-state-idle-primary); flex:none; }
-.st-dot.live { background:var(--dsw-alias-state-success-primary); box-shadow:0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-success-primary) 18%, transparent); }
-.st-dot.busy { background:var(--dsw-alias-brand-primary); animation:st-pulse 1.1s ease-in-out infinite; }
-@keyframes st-pulse { 0%,100% { opacity:1; } 50% { opacity:0.35; } }
-@media (prefers-reduced-motion: reduce) { .st-dot.busy { animation:none; } }
-.st-btn { display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 14px; border-radius:16px;
-  font:inherit; font-size:13px; line-height:20px; cursor:pointer; white-space:nowrap;
-  color:var(--dsw-alias-label-primary); background:var(--dsw-alias-bg-layer-1);
-  border:0.5px solid var(--dsw-alias-border-l1); transition:background .12s ease, border-color .12s ease, opacity .12s ease; }
-.st-btn:hover { background:var(--dsw-alias-bg-layer-2); border-color:var(--dsw-alias-border-l2); }
-.st-btn:disabled { opacity:.5; cursor:default; }
+.st-headrow { display:flex; align-items:center; flex-wrap:wrap; gap:12px; max-width:1040px; margin:auto; padding-bottom:16px; }
+.st-titleblock { display:flex; flex-direction:column; margin-right:auto; min-width:0; user-select:none; }
+.st-title { margin:0; font-size:18px; line-height:26px; font-weight:500; }
+.st-status { display:inline-flex; align-items:center; gap:8px; font-size:12px; color:var(--st-muted); white-space:nowrap; }
+.st-dot { width:6px; height:6px; border-radius:50%; background:var(--st-muted); flex:none; }
+.st-dot.live { background:var(--dsw-alias-state-success-primary); }
+.st-dot.busy { background:var(--st-accent); }
+.st-btn { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:36px; padding:7px 14px;
+  border-radius:var(--dsw-radius-md); border:.5px solid var(--st-line); background:var(--st-card); color:var(--st-ink);
+  font-size:13px; line-height:20px; cursor:pointer; white-space:nowrap; }
+.st-btn:hover { background:var(--st-tint); }
+.st-btn:disabled { opacity:.42; cursor:not-allowed; }
 .st-btn.primary { color:var(--dsw-alias-label-primary-foreground); background:var(--dsw-alias-button-primary-fill); border-color:transparent; }
 .st-btn.primary:hover { background:var(--dsw-alias-button-primary-hover); }
 .st-btn.ghost { background:transparent; }
-.st-select { height:32px; padding:0 8px; border-radius:16px; font:inherit; font-size:13px;
-  color:var(--dsw-alias-label-primary); background:var(--dsw-alias-bg-layer-1);
-  border:0.5px solid var(--dsw-alias-border-l1); cursor:pointer; }
-.st-interval { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--dsw-alias-label-secondary); }
-.st-stats { display:flex; flex-wrap:wrap; gap:6px 16px; max-width:960px; margin:10px auto 0;
-  font-size:12px; color:var(--dsw-alias-label-secondary); }
-.st-body { flex:1; min-height:0; overflow:auto; scrollbar-gutter:stable; }
-.st-dates { flex:none; border-bottom:0.5px solid var(--dsw-alias-border-l1); padding:10px clamp(20px,4vw,48px); }
-.st-datebar { max-width:960px; margin:auto; display:flex; align-items:center; gap:8px; }
-.st-tabs { flex:1; display:flex; gap:4px; min-width:0; overflow:auto; scrollbar-width:thin; }
-.st-tab { flex:1; justify-content:center; border-color:transparent; background:transparent; }
-.st-tab[aria-selected="true"] { color:var(--dsw-alias-brand-primary); background:var(--dsw-alias-bg-layer-2); border-color:var(--dsw-alias-border-l2); }
-.st-dateinput { min-width:0; width:132px; padding:0 8px; }
-.st-dayheading { display:flex; justify-content:space-between; gap:12px; margin:0; font-size:13px; color:var(--dsw-alias-label-secondary); font-weight:500; }
-.st-more { align-self:center; }
-.st-inner { max-width:960px; margin:0 auto; padding:16px clamp(24px,4vw,48px) 56px; display:flex; flex-direction:column; gap:12px; }
-.st-banner { display:flex; flex-direction:column; gap:8px; padding:14px 16px; border-radius:14px;
-  border:0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 45%, transparent);
-  background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, var(--dsw-alias-bg-layer-1)); }
-.st-banner h2 { margin:0; font-size:14px; line-height:22px; font-weight:600; }
-.st-banner p { margin:0; font-size:13px; color:var(--dsw-alias-label-secondary); }
-.st-banner-row { display:flex; gap:8px; flex-wrap:wrap; margin-top:2px; }
-.st-error { display:flex; gap:8px; padding:10px 14px; border-radius:12px; font-size:12.5px;
-  color:var(--dsw-alias-state-error-primary);
-  background:color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, var(--dsw-alias-bg-layer-1));
-  border:0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent); }
-.st-error code { font-family:var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); word-break:break-word; }
-.st-empty { display:flex; flex-direction:column; align-items:center; gap:10px; padding:56px 24px; text-align:center;
-  border-radius:18px; border:0.5px dashed var(--dsw-alias-border-l2); background:var(--dsw-alias-bg-layer-1); }
-.st-empty h2 { margin:0; font-size:15px; font-weight:600; }
-.st-empty p { margin:0; max-width:46ch; font-size:13px; color:var(--dsw-alias-label-secondary); }
-.st-empty .st-note { margin-top:2px; }
-.st-mark { width:44px; height:44px; color:var(--dsw-alias-brand-primary); opacity:.9; }
-.st-card { display:flex; gap:14px; padding:12px; border-radius:16px;
-  background:var(--dsw-alias-bg-layer-1); border:0.5px solid var(--dsw-alias-border-l1); }
-.st-card:hover { border-color:var(--dsw-alias-border-l2); }
-.st-thumb { flex:none; width:188px; height:112px; padding:0; border-radius:11px; overflow:hidden; cursor:zoom-in;
-  background:var(--dsw-alias-bg-layer-2); border:0.5px solid var(--dsw-alias-border-l1); }
+.st-btn.icon { width:36px; padding:8px; flex:none; }
+.st-select { height:36px; padding:0 12px; border:0; border-radius:var(--dsw-radius-md);
+  background:var(--dsw-alias-bg-module-platform); color:var(--st-ink); font-size:14px; max-width:100%; }
+.st-select:disabled { opacity:.5; }
+.st-overview { display:flex; align-items:center; flex-wrap:wrap; gap:8px 20px; max-width:1040px; margin:auto;
+  padding:0 0 14px; font-size:12px; color:var(--st-muted); }
+.st-overview > span { white-space:nowrap; }
+.st-dates { flex:none; padding:0 clamp(20px,4vw,48px); border-block:.5px solid var(--st-line); background:var(--st-base); }
+.st-datebar { display:flex; align-items:center; gap:12px; max-width:1040px; margin:auto; min-height:68px; }
+.st-tabs { position:relative; isolation:isolate; display:flex; flex:1; min-width:0; gap:4px; overflow:auto; scrollbar-width:none; }
+.st-tabs::-webkit-scrollbar { display:none; }
+.st-tab { position:relative; z-index:1; display:flex; flex:1; min-width:56px; flex-direction:column; gap:0; padding:4px 10px; border:0; background:transparent; }
+/* 日期以灰色选中块反馈，保留焦点和键盘切换，不再额外绘制焦点框。 */
+.st-page .st-tab:focus, .st-page .st-tab:focus-visible { outline:none; }
+.st-tab-exit { position:absolute; top:0; bottom:0; min-width:0; pointer-events:none; }
+.st-tab-indicator { position:absolute; inset:0 auto 0 0; border-radius:var(--dsw-radius-md);
+  background:var(--dsw-specific-sidebar-nav-item-active); pointer-events:none; }
+.st-tab small { font-size:11px; color:var(--st-muted); font-weight:400; }
+.st-tab strong { font-size:14px; font-weight:500; font-variant-numeric:tabular-nums; line-height:20px; }
+.st-tab[aria-selected="true"], .st-tab[aria-selected="true"]:hover { background:transparent; color:var(--st-ink); }
+.st-tab[aria-selected="true"] small { color:inherit; }
+.st-dateinput { width:140px; min-width:0; font-size:12px; color:var(--st-muted); background:transparent; }
+.st-datepicker { position:relative; display:inline-flex; flex:none; }
+.st-datepicker > svg { position:absolute; right:11px; top:11px; color:var(--st-muted); pointer-events:none; }
+.st-dateinput::-webkit-calendar-picker-indicator { opacity:0; cursor:pointer; }
+.st-body { flex:1; min-height:0; overflow:auto; scrollbar-gutter:stable; overscroll-behavior:contain; }
+.st-inner { max-width:1136px; margin:auto; padding:24px clamp(20px,4vw,48px) 48px; display:flex; flex-direction:column; gap:16px; }
+.st-dayheading { display:flex; justify-content:space-between; align-items:center; gap:16px; min-height:56px; margin:0 0 4px; font-weight:400; }
+.st-date-title { display:flex; align-items:center; min-width:0; }
+.st-date-caption { display:flex; flex-direction:column; gap:3px; }
+.st-date-caption strong { font-size:16px; line-height:24px; font-weight:500; }
+.st-date-caption time { font-size:12px; color:var(--st-muted); }
+.st-day-total { display:grid; grid-template-rows:18px 18px; justify-items:end; align-content:center; gap:4px;
+  width:min(40%,240px); font-size:12px; color:var(--st-muted); text-align:right; }
+.st-day-count { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.st-day-total strong { font-size:12px; font-weight:400; }
+.st-day-refresh { height:18px; max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:11px; }
+.st-day-content { display:flex; flex-direction:column; gap:16px; min-width:0; }
+.st-card { display:grid; grid-template-columns:60px minmax(0,1fr) 176px; align-items:start; gap:16px;
+  padding:20px; border:.5px solid var(--st-line); border-radius:var(--dsw-radius-lg); background:var(--st-card); }
+.st-record-time { grid-column:1; display:flex; flex-direction:column; align-items:flex-start; gap:4px; padding-top:1px;
+  font-size:12px; color:var(--st-ink); font-variant-numeric:tabular-nums; }
+.st-record-time small { font-size:11px; color:var(--st-muted); }
+.st-card-body { grid-column:2; grid-row:1; display:flex; flex-direction:column; gap:8px; min-width:0; }
+.st-thumb { grid-column:3; grid-row:1; width:176px; height:112px; padding:0; border:.5px solid var(--st-line); border-radius:var(--dsw-radius-md);
+  background:var(--st-card); overflow:hidden; cursor:zoom-in; }
 .st-thumb img { display:block; width:100%; height:100%; object-fit:cover; }
-.st-card-body { display:flex; flex-direction:column; gap:5px; min-width:0; flex:1; }
-.st-meta { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:12px; color:var(--dsw-alias-label-secondary); }
-.st-app { padding:1px 8px; border-radius:9px; background:var(--dsw-alias-bg-layer-2);
-  border:0.5px solid var(--dsw-alias-border-l1); font-size:11.5px; color:var(--dsw-alias-label-primary); }
-.st-activity { margin:0; font-size:15px; line-height:23px; font-weight:600; word-break:break-word; }
-.st-doc { margin:-2px 0 0; font-size:12.5px; line-height:18px; color:var(--dsw-alias-label-secondary);
-  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.st-summary { margin:0; font-size:13px; line-height:20px; color:var(--dsw-alias-label-secondary); }
-.st-tags { display:flex; flex-wrap:wrap; gap:6px; }
-.st-tag { padding:1px 8px; border-radius:9px; font-size:11.5px; color:var(--dsw-alias-label-secondary);
-  background:color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);
-  border:0.5px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 22%, transparent); }
-.st-actions { display:flex; align-items:center; gap:14px; margin-top:2px; }
-.st-link { padding:4px 0; font:inherit; font-size:12.5px; color:var(--dsw-alias-brand-primary);
-  background:none; border:none; cursor:pointer; }
-.st-link:hover { text-decoration:underline; }
-.st-link.muted { color:var(--dsw-alias-label-secondary); }
-.st-details { display:flex; flex-direction:column; gap:8px; margin-top:6px; padding-top:10px;
-  border-top:0.5px solid var(--dsw-alias-border-l1); }
-.st-section { display:flex; flex-direction:column; gap:4px; }
-.st-section h4 { margin:0; font-size:12px; font-weight:500; color:var(--dsw-alias-label-secondary); }
-.st-section ul { margin:0; padding-left:18px; font-size:13px; line-height:20px; }
-.st-section li { color:var(--dsw-alias-label-primary); }
-.st-entity { display:flex; gap:8px; font-size:12.5px; line-height:19px; }
-.st-entity b { flex:none; max-width:38%; font-weight:500; color:var(--dsw-alias-label-secondary);
-  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.st-entity span { word-break:break-word; }
-.st-note { font-size:12.5px; color:var(--dsw-alias-label-secondary); }
-.st-preview { position:fixed; inset:0; z-index:2147483000; display:flex; align-items:center; justify-content:center;
-  padding:32px; background:var(--dsw-alias-bg-mask-3); cursor:zoom-out; }
-.st-preview img { max-width:92vw; max-height:88vh; border-radius:10px;
-  box-shadow:0 18px 60px color-mix(in srgb, var(--dsw-alias-bg-base) 60%, transparent); }
-.st-preview-close { position:absolute; top:20px; right:20px; height:32px; padding:0 14px; border-radius:16px;
-  font:inherit; font-size:13px; cursor:pointer; color:var(--dsw-alias-label-primary);
-  background:var(--dsw-alias-bg-overlay); border:0.5px solid var(--dsw-alias-border-l2); }
-.st-confirm { display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--dsw-alias-label-secondary); }
+.st-thumb:hover { border-color:var(--dsw-alias-border-l4); }
+.st-meta { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:12px; color:var(--st-muted); min-height:18px; }
+.st-app { display:inline-flex; align-items:center; font-size:12px; color:var(--st-muted); }
+.st-activity { margin:0; font-size:16px; line-height:24px; font-weight:500; overflow-wrap:anywhere; }
+.st-doc { margin:0; font-size:11px; color:var(--st-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.st-summary { margin:0; font-size:14px; line-height:22px; color:var(--st-muted); overflow-wrap:anywhere; }
+.st-progress { margin:0; padding-left:10px; border-left:2px solid var(--st-line); font-size:12px; color:var(--st-muted); }
+.st-tags { display:flex; flex-wrap:wrap; gap:7px; }
+.st-tag { font-size:12px; color:var(--st-muted); padding:1px 8px; background:var(--dsw-alias-bg-module-platform); border-radius:var(--dsw-radius-sm); }
+.st-actions { display:flex; align-items:center; gap:16px; }
+.st-link { padding:3px 0; font:inherit; font-size:12px; border:0; background:none; color:var(--st-accent); cursor:pointer; }
+.st-link:hover { text-decoration:underline; text-underline-offset:4px; }
+.st-link.muted { color:var(--st-muted); }
+.st-details { display:flex; flex-direction:column; gap:16px; margin-top:4px; padding:18px; border:1px solid var(--st-line); border-radius:10px; background:var(--st-card); }
+.st-reveal { display:grid; grid-template-rows:0fr; }
+.st-reveal[data-open] { grid-template-rows:1fr; }
+.st-reveal-clip { min-height:0; overflow:hidden; }
+.st-section { display:flex; flex-direction:column; gap:6px; }
+.st-section h4 { margin:0; font-size:10px; font-weight:500; color:var(--st-muted); letter-spacing:.05em; }
+.st-section ul { margin:0; padding-left:18px; font-size:12px; }
+.st-entity { display:flex; gap:12px; font-size:12px; overflow-wrap:anywhere; }
+.st-entity b { color:var(--st-muted); font-weight:400; flex:none; max-width:38%; }
+.st-note { font-size:12px; color:var(--st-muted); margin:0; overflow-wrap:anywhere; }
 .st-evidence { display:flex; gap:8px; flex-wrap:wrap; }
-.st-evidence button { width:128px; height:82px; }
-.st-observations { display:flex; flex-direction:column; gap:10px; }
-.st-observations summary { cursor:pointer; color:var(--dsw-alias-label-secondary); font-size:13px; }
-.st-exclusions { display:block; box-sizing:border-box; max-width:960px; margin:12px auto 0;
-  border:1px solid var(--dsw-alias-border-l1); border-radius:14px; background:var(--dsw-alias-bg-layer-1); }
-.st-exclusions summary { display:flex; align-items:center; gap:10px; cursor:pointer; padding:12px 16px;
-  font-size:13px; list-style:none; }
-.st-exclusions summary::-webkit-details-marker { display:none; }
-.st-exclusions summary::after { content:'＋'; margin-left:auto; color:var(--dsw-alias-label-secondary); }
-.st-exclusions[open] summary::after { content:'−'; }
-.st-exclusions summary strong { font-weight:500; }
-.st-exclusion-count { font-size:12px; color:var(--dsw-alias-label-secondary); }
-.st-exclusion-dirty { color:var(--dsw-alias-state-warn-primary); font-size:12px; }
-.st-exclusion-content { border-top:1px solid var(--dsw-alias-border-l1); padding:14px 16px; }
-.st-exclusion-content > .st-note { margin:0 0 12px; }
-.st-exclusion-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; }
-.st-exclusion-section { min-width:0; }
-.st-exclusion-section h3 { margin:0 0 8px; font-size:12px; font-weight:500; color:var(--dsw-alias-label-secondary); }
-.st-exclusion-tools { display:flex; gap:8px; margin-bottom:8px; }
-.st-exclusion-search { box-sizing:border-box; min-width:0; width:100%; height:32px; padding:0 10px;
-  border:1px solid var(--dsw-alias-border-l1); border-radius:8px; font:inherit; font-size:12px;
-  background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-primary); }
-.st-exclusion-list { max-height:208px; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
-.st-exclusion-row { display:flex; align-items:center; gap:10px; padding:9px 4px;
-  border-bottom:1px solid var(--dsw-alias-border-l1); }
-label.st-exclusion-row { cursor:pointer; }
-.st-exclusion-row input { flex:none; width:16px; height:16px; accent-color:var(--dsw-alias-brand-primary); }
-.st-exclusion-identity { display:flex; flex:1; flex-direction:column; min-width:0; line-height:1.5; }
-.st-exclusion-identity > span { font-size:13px; overflow-wrap:anywhere; }
-.st-exclusion-identity code { font-size:11px; color:var(--dsw-alias-label-secondary); overflow-wrap:anywhere; }
-.st-exclusion-row .st-link { flex:none; padding:4px; }
-.st-exclusion-empty { padding:20px 8px; color:var(--dsw-alias-label-secondary); font-size:12px; }
-.st-exclusion-empty p { margin:0 0 4px; }
-.st-exclusion-footer { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:14px; padding-top:12px;
-  border-top:1px solid var(--dsw-alias-border-l1); }
-.st-exclusion-footer [role="status"] { flex:1; min-width:160px; font-size:12px; color:var(--dsw-alias-label-secondary); }
-.st-exclusion-content .st-error { margin-top:8px; }
-@media (max-width:600px) {
-  .st-exclusion-grid { grid-template-columns:minmax(0,1fr); }
-  .st-exclusion-list { max-height:160px; }
-  .st-exclusions summary { flex-wrap:wrap; }
-  .st-exclusion-footer [role="status"] { flex-basis:100%; }
+.st-evidence .st-thumb { width:112px; height:72px; }
+.st-observations { margin-top:12px; border-top:1px solid var(--st-line); padding-top:16px; }
+.st-observations summary { cursor:pointer; color:var(--st-muted); font-size:12px; }
+.st-banner, .st-error { padding:16px 20px; border:1px solid var(--st-line); border-radius:10px; background:var(--st-card); }
+.st-banner h2 { font-size:14px; margin:0 0 6px; }
+.st-banner p { font-size:12px; color:var(--st-muted); margin:0; overflow-wrap:anywhere; }
+.st-banner-row { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.st-error { display:flex; flex-wrap:wrap; align-items:center; gap:12px; font-size:12px;
+  border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#b42318) 35%,transparent);
+  color:var(--dsw-alias-state-error-primary,#b42318); }
+.st-error code { overflow-wrap:anywhere; white-space:normal; }
+.st-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; min-height:320px;
+  padding:40px 24px; border:1px solid var(--st-line); border-radius:14px; text-align:center; background:var(--st-base); }
+.st-empty h2 { font-size:18px; line-height:26px; font-weight:500; margin:0; }
+.st-empty p { max-width:44ch; margin:0; font-size:12px; color:var(--st-muted); }
+.st-mark { width:42px; height:42px; color:var(--st-accent); }
+.st-more { align-self:center; margin:16px 0; }
+/* 使用原生 dialog 管理焦点和背景隔离；各分区始终挂载，切换不会丢失表单草稿。 */
+/* open 移除后仍有退场帧，布局属性必须常驻，不能随 open 一起退回默认横排。 */
+.st-settings { --st-control-width:240px; position:fixed; inset:0; margin:auto; padding:0; width:min(760px,calc(100vw - 48px));
+  flex-direction:column;
+  height:min(560px,calc(100dvh - 2 * max(24px,var(--dsh-frame-overlay-top,24px))));
+  max-width:100vw; max-height:100dvh; border:0; border-radius:var(--dsw-radius-panel);
+  background:var(--dsw-alias-bg-layer-2); color:var(--st-ink); font:14px/1.6 var(--st-sans);
+  box-shadow:var(--dsw-elevation-prominent); overflow:hidden; }
+.st-settings[open] { display:flex; }
+.st-settings::backdrop { background:var(--dsw-alias-bg-mask-1); backdrop-filter:var(--dsw-mask-blur); }
+.st-settings-head { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:18px 24px; flex:none; border-bottom:.5px solid var(--st-line); }
+.st-settings-head h2 { margin:0; font-size:16px; line-height:24px; font-weight:500; }
+.st-settings-head .st-btn { min-height:28px; width:28px; padding:4px; border-color:transparent; border-radius:var(--dsw-radius-sm); }
+.st-settings-layout { display:flex; flex:1; min-height:0; }
+.st-settings-nav { display:flex; flex-direction:column; gap:4px; width:164px; flex:none; padding:16px 12px; border-right:.5px solid var(--st-line); }
+.st-settings-nav .st-btn { justify-content:flex-start; min-height:40px; padding:9px 12px; border:0; font-size:14px; background:transparent; }
+.st-settings-nav .st-btn:hover { background:var(--st-tint); }
+.st-settings-nav .st-btn[aria-selected="true"] { color:var(--st-ink); background:var(--dsw-specific-sidebar-nav-item-active); }
+.st-settings-nav .st-unsaved { margin-left:auto; }
+.st-settings-body { flex:1; min-width:0; min-height:0; overflow:auto; padding:24px 28px; scrollbar-gutter:stable; }
+.st-settings-section { padding:0; }
+.st-settings-section[hidden] { display:none; }
+.st-settings-section h3 { margin:0 0 16px; font-size:16px; line-height:24px; font-weight:500; }
+.st-setting-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,var(--st-control-width)); align-items:center;
+  column-gap:20px; row-gap:4px; padding:12px 0; border-bottom:.5px solid var(--st-line); }
+.st-setting-label { grid-column:1; grid-row:1; font-size:14px; line-height:22px; font-weight:400; }
+.st-setting-control { grid-column:2; grid-row:1; display:flex; align-items:center; gap:8px; min-width:0; font-size:14px; }
+.st-setting-control > select { width:100%; }
+.st-setting-status { grid-column:2; grid-row:2; min-height:18px; }
+.st-setting-feedback { margin:0; min-height:18px; font-size:12px; line-height:18px; color:var(--st-muted); }
+.st-setting-feedback[data-failed] { color:var(--dsw-alias-state-error-primary,#b42318); }
+.st-number-field { display:flex; align-items:center; width:100%; height:36px; padding-right:12px; border-radius:var(--dsw-radius-md); background:var(--dsw-alias-bg-module-platform); }
+.st-number-input { min-width:0; width:100%; height:36px; padding:0 12px; border:0; border-radius:inherit; background:transparent; color:var(--st-ink); font:inherit; }
+.st-number-unit { flex:none; color:var(--st-muted); font-size:13px; }
+.st-number-field:focus-within { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); outline-offset:2px; }
+.st-number-field:has(:disabled) { opacity:.5; }
+.st-number-field .st-number-input:focus-visible { outline:none; }
+.st-model-select { display:flex; gap:8px; width:100%; min-width:0; }
+.st-model-select select { flex:1; min-width:0; }
+.st-refresh { flex:none; width:32px; padding:0; }
+.st-save-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:14px; margin-top:24px; }
+.st-save-row [role="status"] { flex:1; min-width:140px; font-size:12px; color:var(--st-muted); }
+.st-runtime { margin:16px 0; font-size:13px; }
+.st-runtime summary { cursor:pointer; }
+.st-stats { display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:16px 0; font-size:12px; color:var(--st-muted); }
+.st-danger { padding-top:20px; border-top:1px solid var(--st-line); }
+.st-danger h3 { font-size:14px; }
+.st-danger .st-btn { margin-top:12px; color:var(--dsw-alias-state-error-primary,#b42318); }
+.st-confirm { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:12px; font-size:12px; }
+.st-unsaved { width:5px; height:5px; display:inline-block; border-radius:50%; background:var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-warn-primary)); flex:none; }
+.st-exclusions { min-width:0; }
+.st-exclusion-toggle { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; width:100%; padding:14px 0;
+  cursor:pointer; border:0; border-bottom:1px solid var(--st-line); background:none; color:inherit; font:inherit; text-align:left; }
+.st-exclusion-toggle strong { font-size:14px; font-weight:500; }
+.st-exclusion-count { font-size:12px; color:var(--st-muted); }
+.st-exclusion-manage { margin-left:auto; font-size:12px; color:var(--st-accent); }
+.st-exclusion-content { padding:16px 0 0; }
+.st-exclusion-content > .st-note { margin-bottom:16px; font-size:11px; }
+.st-exclusion-tools { display:flex; gap:8px; margin-bottom:12px; }
+.st-exclusion-search { width:100%; min-width:0; height:36px; padding:0 11px; border:1px solid var(--st-line); border-radius:8px; background:var(--st-card); color:var(--st-ink); font-size:12px; }
+.st-exclusion-filters { display:flex; gap:6px; margin-bottom:12px; }
+.st-exclusion-filters .st-btn { font-size:10px; min-height:28px; padding:3px 10px; }
+.st-exclusion-filters [aria-pressed="true"] { color:var(--st-accent); background:var(--st-tint); }
+.st-exclusion-list { height:clamp(128px,24vh,180px); overflow:auto; overscroll-behavior:contain; }
+.st-exclusion-row { display:flex; align-items:center; gap:12px; padding:12px 4px; border-bottom:1px solid var(--st-line); cursor:pointer; }
+.st-exclusion-row input { width:16px; height:16px; accent-color:var(--st-accent); flex:none; }
+.st-exclusion-identity { display:flex; flex:1; flex-direction:column; min-width:0; font-size:14px; overflow-wrap:anywhere; }
+.st-exclusion-identity small { color:var(--st-muted); font-size:12px; }
+.st-exclusion-empty { padding:24px 8px; color:var(--st-muted); font-size:12px; }
+.st-exclusion-footer { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:16px; padding-top:14px; border-top:1px solid var(--st-line); }
+.st-exclusion-footer [role="status"] { flex:1; min-width:150px; font-size:10px; color:var(--st-muted); }
+.st-exclusion-content .st-error { margin-top:12px; }
+/* 预览也交由原生模态层处理，不让 Tab 穿透到背后的时间线。 */
+.st-preview { position:fixed; inset:0; margin:auto; padding:0; width:calc(100vw - 48px); height:calc(100dvh - 48px);
+  flex-direction:column;
+  max-width:1440px; max-height:100dvh; border:1px solid var(--st-line); border-radius:14px;
+  background:var(--st-base); color:var(--st-ink); font-family:var(--st-sans); overflow:hidden; }
+.st-preview[open] { display:flex; }
+.st-preview::backdrop { background:var(--dsw-alias-bg-mask-3); backdrop-filter:var(--dsw-mask-blur); }
+.st-preview-toolbar { display:flex; align-items:center; gap:12px; padding:14px 20px; flex:none; border-bottom:1px solid var(--st-line); }
+.st-preview-caption { flex:1; min-width:0; min-height:40px; display:flex; flex-direction:column; justify-content:center; }
+.st-preview-caption strong { display:block; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.st-preview-caption small { font-size:10px; color:var(--st-muted); }
+.st-preview-stage { position:relative; display:flex; align-items:center; justify-content:center; flex:1; min-height:0; padding:24px; overflow:auto; background:var(--dsw-alias-bg-module-platform); }
+.st-preview-images { position:relative; width:100%; height:100%; }
+.st-preview-images img { position:absolute; inset:0; margin:auto; max-width:100%; max-height:100%; object-fit:contain; border-radius:3px; }
+.st-preview-loading { position:absolute; top:12px; left:50%; transform:translateX(-50%); padding:5px 12px; border-radius:8px;
+  color:var(--st-muted); background:var(--st-base); font-size:12px; }
+.st-preview-error { position:absolute; inset:auto 16px 16px; background:var(--st-base); }
+.st-preview-footer { display:flex; justify-content:center; gap:12px; align-items:center; padding:10px 20px; color:var(--st-muted); font-size:10px; }
+@media (prefers-reduced-motion: no-preference) {
+  .st-btn { transition:background 120ms ease,border-color 120ms ease,opacity 120ms ease,transform 120ms ease-out; }
+  .st-btn[role="tab"], .st-tab-exit { transition:background 120ms ease,opacity 120ms ease; }
+  .st-btn:not(:disabled):not([role="tab"]):active { transform:scale(.98); }
+  .st-tab-indicator { transition:transform 160ms var(--st-ease),width 160ms var(--st-ease); }
+  .st-thumb { transition:border-color 120ms ease; }
+  .st-dot.busy { animation:st-pulse 1.4s ease-in-out infinite; }
+  @keyframes st-pulse { 50% { opacity:.3; } }
+  .st-card[data-card-enter] { opacity:1; transform:none;
+    transition:opacity 180ms ease-out var(--st-enter-delay),transform 180ms ease-out var(--st-enter-delay); }
+  .st-settings, .st-preview { opacity:0; transform:translateY(4px);
+    transition:transform 160ms ease,opacity 160ms ease,display 160ms allow-discrete,overlay 160ms allow-discrete; }
+  .st-settings[open], .st-preview[open] { opacity:1; transform:none; transition-duration:180ms; transition-timing-function:var(--st-ease); }
+  .st-settings::backdrop, .st-preview::backdrop { opacity:0; transition:opacity 160ms ease,display 160ms allow-discrete,overlay 160ms allow-discrete; }
+  .st-settings[open]::backdrop, .st-preview[open]::backdrop { opacity:1; transition-duration:180ms; }
+  @starting-style {
+    .st-settings[open], .st-preview[open] { opacity:0; transform:translateY(4px); }
+    .st-settings[open]::backdrop, .st-preview[open]::backdrop { opacity:0; }
+    .st-card[data-card-enter] { opacity:0; transform:translateY(6px); }
+  }
+  .st-reveal { transition:grid-template-rows 180ms ease-out; }
+  .st-settings-body > .st-settings-section:not([hidden]) { animation:st-section-reveal 120ms ease-out; }
+  @keyframes st-section-reveal { from { opacity:0; } to { opacity:1; } }
+  .st-preview-images img:not([aria-hidden]) { animation:st-image-reveal 120ms ease-out; }
+  @keyframes st-image-reveal { from { opacity:0; } to { opacity:1; } }
 }
-@media (max-width:767px) {
-  .st-head { padding-inline:20px; }
-  .st-inner { padding-inline:20px; }
-  .st-card { flex-direction:column; }
-  .st-thumb { width:100%; height:160px; }
-  .st-datebar { flex-wrap:wrap; }
-  .st-tabs { order:3; flex-basis:100%; }
-  .st-dateinput { margin-left:auto; }
+@media (max-width:900px) {
+  .st-card { grid-template-columns:52px minmax(0,1fr) 144px; gap:16px; padding:16px; }
+  .st-thumb { width:144px; height:96px; }
+}
+@media (max-width:600px) {
+  .st-headrow { gap:10px; padding-bottom:14px; }
+  .st-titleblock { flex-basis:calc(100% - 120px); }
+  .st-status { order:1; margin-left:auto; font-size:10px; }
+  .st-headrow > .st-btn { order:2; flex:1; }
+  .st-overview { gap:5px 14px; font-size:12px; padding:0 0 12px; }
+  .st-datebar { gap:6px; flex-wrap:wrap; padding:10px 0; }
+  .st-tabs { flex-basis:100%; order:3; }
+  .st-tab { min-width:42px; padding:6px; }
+  .st-tab strong { font-size:14px; }
+  .st-datepicker { margin-left:auto; }
+  .st-inner { padding-top:26px; }
+  .st-date-caption strong { font-size:16px; }
+  .st-card { grid-template-columns:44px minmax(0,1fr); gap:12px; padding:16px; }
+  .st-record-time { font-size:11px; } .st-record-time small { font-size:10px; }
+  .st-card-body { grid-column:2; grid-row:1; }
+  .st-thumb { grid-column:2; grid-row:2; width:100%; height:160px; }
+  .st-activity { font-size:16px; }
+  .st-summary { font-size:14px; }
+  .st-settings { width:100vw; height:100dvh; border-radius:0; }
+  .st-settings-head { padding:20px; }
+  .st-settings-head .st-btn { min-height:40px; width:40px; padding:8px; }
+  .st-settings-layout { flex-direction:column; }
+  .st-settings-nav { width:100%; flex-direction:row; padding:10px; gap:4px; border-right:0; border-bottom:1px solid var(--st-line); }
+  .st-settings-nav .st-btn { flex:1; padding:6px; font-size:11px; justify-content:center; }
+  .st-settings-nav .st-btn svg { display:none; }
+  .st-settings-body { padding:20px; }
+  .st-setting-row { grid-template-columns:1fr; gap:8px; }
+  .st-setting-control { grid-column:1; grid-row:2; width:100%; }
+  .st-setting-status { grid-column:1; grid-row:3; }
+  .st-exclusion-tools { flex-wrap:wrap; }
+  .st-exclusion-tools > .st-btn { margin-left:auto; }
+  .st-exclusion-footer [role="status"] { flex-basis:100%; }
+  .st-preview { width:calc(100vw - 16px); height:calc(100dvh - 16px); }
+  .st-preview-toolbar { padding:12px; gap:8px; }
+  .st-preview-stage { padding:8px; }
 }
 `
 
@@ -448,6 +591,22 @@ label.st-exclusion-row { cursor:pointer; }
       )
     }
 
+    // 统一使用小尺寸线性图标，避免为装饰引入图标库或网络字体。
+    function icon(name: 'play' | 'pause' | 'spark' | 'settings' | 'left' | 'right' | 'close' | 'capture' | 'shield' | 'advanced' | 'calendar', size = 16) {
+      const paths = {
+        play: 'm9 5 10 7-10 7Z', pause: 'M8 5v14M16 5v14',
+        spark: 'm12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z',
+        settings: 'M4 7h16M4 17h16M8 4v6M16 14v6',
+        left: 'm14 6-6 6 6 6', right: 'm10 6 6 6-6 6', close: 'm6 6 12 12M18 6 6 18',
+        capture: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8h8v8H8Z',
+        shield: 'm12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6ZM8 12l3 3 5-6',
+        advanced: 'M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M10 16v4',
+        calendar: 'M5 5h14v15H5ZM8 3v4M16 3v4M5 10h14',
+      }
+      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, h('path', { d: paths[name] }))
+    }
+
     // 日期切换、显示与后端查询统一使用台北时区，不依赖机器的系统时区。
     function journalDate(at) { return new Date(at + 8 * 3600000).toISOString().slice(0, 10) }
     function shiftDate(day, offset) { return journalDate(Date.parse(`${day}T00:00:00+08:00`) + offset * 86400000) }
@@ -457,8 +616,42 @@ label.st-exclusion-row { cursor:pointer; }
       return new Date(at).toLocaleTimeString(locale, { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     }
 
+    function settingRow(id, label, control, feedback = null) {
+      return h('div', { className: 'st-setting-row' },
+        h('label', { className: 'st-setting-label', htmlFor: id }, label),
+        h('div', { className: 'st-setting-control' }, control),
+        feedback && h('div', { className: 'st-setting-status' }, feedback))
+    }
+
+    /** 即时保存仍沿用原控制接口；每个字段独立反馈，不引入全局批量保存。 */
+    function CaptureSettings({ state, pending, act, t }) {
+      const [feedback, setFeedback] = React.useState<Record<string, 'saving' | 'saved' | 'failed'>>({})
+      const sample = state.sampleIntervalSec ?? 5; const interval = state.analysisWindowSec || 300
+      const save = async (action, intervalSec, field) => {
+        setFeedback((previous) => ({ ...previous, [field]: 'saving' }))
+        const next = await act(action, { intervalSec })
+        setFeedback((previous) => ({ ...previous, [field]: next ? 'saved' : 'failed' }))
+      }
+      const status = (field) => h('p', { className: 'st-setting-feedback', role: feedback[field] === 'failed' ? 'alert' : 'status',
+        'aria-live': 'polite', 'data-failed': feedback[field] === 'failed' ? true : undefined },
+      feedback[field] ? t(({ saving: 'savingSetting', saved: 'savedSetting', failed: 'saveSettingFailed' })[feedback[field]]) : null)
+      const label = (value) => value < 60 ? `${value} ${t('seconds')}` : `${Math.round(value / 60)} ${t('minutes')}`
+      return h('div', null,
+        settingRow('st-sample-interval', t('sampling'),
+          h('div', { className: 'st-number-field' }, h('input', { id: 'st-sample-interval', key: sample, className: 'st-number-input', type: 'number', min: 1, step: 1,
+            defaultValue: String(sample), disabled: pending, 'aria-label': t('sampling'), 'aria-describedby': 'st-sample-unit',
+            onBlur: (event) => {
+              const value = Number(event.target.value); event.target.value = String(sample)
+              if (value !== sample) void save('setSampleInterval', value, 'sample')
+            }, onKeyDown: (event) => { if (event.key === 'Enter') event.currentTarget.blur() } }), h('span', { className: 'st-number-unit', id: 'st-sample-unit' }, t('seconds'))), status('sample')),
+        settingRow('st-analysis-window', t('interval'),
+          h('select', { id: 'st-analysis-window', className: 'st-select', value: String(interval), disabled: pending,
+            'aria-label': t('interval'), onChange: (event) => { void save('setInterval', Number(event.target.value), 'window') } },
+          Array.from(new Set([30, 60, 120, 300, interval])).sort((a, b) => a - b).map((value) => h('option', { key: value, value: String(value) }, label(value)))), status('window')))
+    }
+
     /** 模型配置独立于采集轮询，未保存的选择不被定时刷新覆盖。 */
-    function ModelSettings({ state, pending, act, t }) {
+    function ModelSettings({ state, pending, act, t, active = true, onDirty = undefined }) {
       const prefs = state.modelSettings || { provider: '', model: '', reasoningEffort: null }
       const savedKey = JSON.stringify(prefs)
       const [catalog, setCatalog] = React.useState<ModelCatalog>([])
@@ -469,12 +662,15 @@ label.st-exclusion-row { cursor:pointer; }
       const [error, setError] = React.useState<string | null>(null)
       const [refresh, setRefresh] = React.useState(0)
       const [loading, setLoading] = React.useState(true)
+      const [saving, setSaving] = React.useState(false)
+      const [didSave, setDidSave] = React.useState(false)
       const hostKey = modelKey ? '' : JSON.stringify([state.hostModel?.provider, state.hostModel?.model])
       React.useEffect(() => {
         setModelKey(prefs.provider && prefs.model ? JSON.stringify([prefs.provider, prefs.model]) : '')
         setEffort(prefs.reasoningEffort || '')
       }, [savedKey])
       React.useEffect(() => {
+        if (!active) return undefined
         const controller = new AbortController()
         setCatalogError(null)
         void (async () => {
@@ -486,8 +682,9 @@ label.st-exclusion-row { cursor:pointer; }
           } catch (cause) { if (!controller.signal.aborted) setCatalogError(String(cause.message || cause)) }
         })()
         return () => controller.abort()
-      }, [refresh])
+      }, [active, refresh])
       React.useEffect(() => {
+        if (!active) return undefined
         const controller = new AbortController()
         setLoading(true); setInfo(null); setError(null)
         void (async () => {
@@ -502,7 +699,9 @@ label.st-exclusion-row { cursor:pointer; }
           finally { if (!controller.signal.aborted) setLoading(false) }
         })()
         return () => controller.abort()
-      }, [modelKey, hostKey, refresh])
+      }, [active, modelKey, hostKey, refresh])
+      const dirty = modelKey !== (prefs.provider && prefs.model ? JSON.stringify([prefs.provider, prefs.model]) : '') || effort !== (prefs.reasoningEffort || '')
+      React.useEffect(() => { onDirty?.('model', dirty) }, [dirty, onDirty])
       const efforts = info?.efforts || []
       const supported = !effort || !info || efforts.some((item) => item.id === effort)
       const models = [...catalog]
@@ -510,48 +709,64 @@ label.st-exclusion-row { cursor:pointer; }
         const [provider, model] = JSON.parse(modelKey)
         models.push({ provider, model, name: model, providerName: provider })
       }
-      return h('div', { className: 'st-headrow', style: { paddingTop: '10px' } },
-        h('label', { className: 'st-interval' }, t('analysisModel'),
-          h('select', { className: 'st-select', style: { maxWidth: 'min(360px, 65vw)' }, value: modelKey, disabled: pending,
-            'aria-label': t('analysisModel'), onChange: (event) => setModelKey(event.target.value) },
+      return h('div', null,
+        settingRow('st-model-choice', t('analysisModel'),
+          h('div', { className: 'st-model-select' }, h('select', { id: 'st-model-choice', className: 'st-select', value: modelKey, disabled: pending || saving,
+            'aria-label': t('analysisModel'), onChange: (event) => { setModelKey(event.target.value); setDidSave(false) } },
           h('option', { value: '' }, `${t('hostModel')}${!modelKey && info ? ` (${info.name})` : ''}`),
-          models.map((item) => h('option', { key: JSON.stringify([item.provider, item.model]), value: JSON.stringify([item.provider, item.model]) }, `${item.providerName} / ${item.name}`)))),
-        h('label', { className: 'st-interval' }, t('effort'),
-          h('select', { className: 'st-select', value: effort, disabled: pending || loading, 'aria-label': t('effort'),
-            onChange: (event) => setEffort(event.target.value) },
+          models.map((item) => h('option', { key: JSON.stringify([item.provider, item.model]), value: JSON.stringify([item.provider, item.model]) }, `${item.providerName} / ${item.name}`))),
+          h('button', { className: 'st-btn ghost st-refresh', type: 'button', disabled: pending || saving,
+            title: t('refreshModels'), 'aria-label': t('refreshModels'), onClick: () => { setError(null); setRefresh((value) => value + 1) } },
+          h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, 'aria-hidden': true },
+            h('path', { d: 'M20 7v5h-5M4 17v-5h5M6.1 6.1A8 8 0 0 1 20 12M4 12a8 8 0 0 0 13.9 5.9' }))))),
+        settingRow('st-effort-choice', t('effort'),
+          h('select', { id: 'st-effort-choice', className: 'st-select', value: effort, disabled: pending || loading || saving, 'aria-label': t('effort'),
+            onChange: (event) => { setEffort(event.target.value); setDidSave(false) } },
           h('option', { value: '' }, `${t('defaultEffort')}${info?.defaultEffort ? ` (${info.defaultEffort})` : ''}`),
           effort && !efforts.some((item) => item.id === effort) && h('option', { value: effort, disabled: true }, info ? `${effort} (${t('unsupportedEffort')})` : effort),
           efforts.map((item) => h('option', { key: item.id, value: item.id }, item.name || item.id)))),
-        h('button', { className: 'st-btn', type: 'button', disabled: pending || loading || !info || !supported,
-          onClick: async () => {
-            const [provider, model] = modelKey ? JSON.parse(modelKey) : ['', '']
-            const next = await act('setModelSettings', { settings: { provider, model, reasoningEffort: effort || null } })
-            setError(next ? null : t('saveModelFailed'))
-          } }, t('saveModel')),
-        h('button', { className: 'st-btn ghost', type: 'button', disabled: pending, onClick: () => { setError(null); setRefresh((value) => value + 1) } }, t('refreshModels')),
-        loading && h('span', { className: 'st-interval', role: 'status' }, t('loadingModels')),
+        h('div', { className: 'st-save-row' },
+          h('span', { role: 'status', 'aria-live': 'polite' }, saving ? t('savingSetting') : loading ? t('loadingModels') : dirty ? t('modelDraft') : didSave ? t('modelSaved') : null),
+          h('button', { className: 'st-btn', type: 'button', disabled: pending || saving || loading || !info || !supported || !dirty,
+            onClick: async () => {
+              setSaving(true); setError(null)
+              try {
+                const [provider, model] = modelKey ? JSON.parse(modelKey) : ['', '']
+                const next = await act('setModelSettings', { settings: { provider, model, reasoningEffort: effort || null } })
+                setError(next ? null : t('saveModelFailed')); setDidSave(Boolean(next))
+              } finally { setSaving(false) }
+            } }, t(saving ? 'savingSetting' : 'saveModel'))),
         catalogError && h('div', { className: 'st-error', role: 'alert' }, catalogError),
         error && h('div', { className: 'st-error', role: 'alert' }, error),
       )
     }
 
-    function ExclusionSettings({ state, pending, act, t }) {
+    // 首次展开后保留内容以支持双向高度过渡；关闭时立即退出焦点与辅助技术导航。
+    function Reveal({ open, id, children }) {
+      const [visited, setVisited] = React.useState(Boolean(open))
+      React.useEffect(() => { if (open) setVisited(true) }, [open])
+      return h('div', { className: 'st-reveal', id, 'data-open': open ? true : undefined, inert: !open, 'aria-hidden': !open },
+        h('div', { className: 'st-reveal-clip' }, (open || visited) && children))
+    }
+
+    function ExclusionSettings({ state, pending, act, t, active = true, onDirty = undefined }) {
       const saved = JSON.stringify(state.excludedApps || [])
       const [ids, setIds] = React.useState<string[]>(state.excludedApps || [])
       const [apps, setApps] = React.useState<Array<{ bundleId: string; name: string }>>([])
       const [query, setQuery] = React.useState('')
       const [loadError, setLoadError] = React.useState<string | null>(null)
       const [refresh, setRefresh] = React.useState(0)
-      const [opened, setOpened] = React.useState(false)
       const [loading, setLoading] = React.useState(false)
       const [saving, setSaving] = React.useState(false)
       const [saveError, setSaveError] = React.useState<string | null>(null)
       const [didSave, setDidSave] = React.useState(false)
       // 名单持久化的是应用 ID；当前页面保留已读名称，应用退出后仍可辨认。
+      const [opened, setOpened] = React.useState(false)
+      const [onlyExcluded, setOnlyExcluded] = React.useState(false)
       const names = React.useRef(new Map<string, string>())
       React.useEffect(() => { setIds(JSON.parse(saved)) }, [saved])
       React.useEffect(() => {
-        if (!opened) return undefined
+        if (!active || !opened) return undefined
         const controller = new AbortController()
         setLoading(true); setLoadError(null)
         void (async () => {
@@ -567,48 +782,46 @@ label.st-exclusion-row { cursor:pointer; }
           finally { if (!controller.signal.aborted) setLoading(false) }
         })()
         return () => controller.abort()
-      }, [opened, refresh])
+      }, [active, opened, refresh])
       // 比较集合而非顺序：移除后重新勾选同一应用不算未保存更改。
       const savedIds: string[] = JSON.parse(saved)
       const dirty = ids.length !== savedIds.length || ids.some((id) => !savedIds.includes(id))
+      React.useEffect(() => { onDirty?.('exclusions', dirty) }, [dirty, onDirty])
       const locked = pending || saving
       const change = (next: string[]) => { setIds(next); setSaveError(null); setDidSave(false) }
       const search = query.trim().toLocaleLowerCase()
-      const matches = apps.filter((app) => `${app.name} ${app.bundleId}`.toLocaleLowerCase().includes(search))
+      const available = new Map(apps.map((app) => [app.bundleId, app]))
+      // 合并已保存与草稿中的身份：应用退出、取消勾选或刷新失败时仍可查看和重新选择。
+      const choices = new Map(available)
+      for (const id of new Set([...savedIds, ...ids])) if (!choices.has(id)) choices.set(id, { bundleId: id, name: names.current.get(id) || id })
+      const matches = [...choices.values()].filter((app) => (!onlyExcluded || ids.includes(app.bundleId))
+        && `${app.name} ${app.bundleId}`.toLocaleLowerCase().includes(search))
         .sort((a, b) => a.name.localeCompare(b.name) || a.bundleId.localeCompare(b.bundleId))
-      const identity = (id: string, name?: string) => h('span', { className: 'st-exclusion-identity' },
-        h('span', null, name || names.current.get(id) || id),
-        (name || names.current.get(id)) && h('code', null, id))
-      return h('details', { className: 'st-exclusions', onToggle: (event) => setOpened(event.currentTarget.open) },
-        h('summary', null, h('strong', null, t('excludedApps')),
+      return h('div', { className: 'st-exclusions' },
+        h('button', { className: 'st-exclusion-toggle', type: 'button', 'aria-expanded': opened,
+          'aria-controls': 'st-exclusion-region', onClick: () => setOpened((value) => !value) }, h('strong', null, t('excludedApps')),
           h('span', { className: 'st-exclusion-count' }, `${savedIds.length} ${t('appsCount')}`),
-          dirty && h('span', { className: 'st-exclusion-dirty' }, t('appsUnsaved'))),
-        h('div', { className: 'st-exclusion-content' },
+          h('span', { className: 'st-exclusion-manage' }, t(opened ? 'collapseApps' : 'manageApps'))),
+        h(Reveal, { open: opened, id: 'st-exclusion-region' }, h('div', { className: 'st-exclusion-content' },
           h('p', { className: 'st-note' }, t('exclusionHint')),
-          h('div', { className: 'st-exclusion-grid' },
-            h('section', { className: 'st-exclusion-section', 'aria-label': t('excludedList') },
-              h('h3', null, `${t('excludedList')} (${ids.length})`),
-              h('div', { className: 'st-exclusion-list' }, ids.length ? ids.map((id) =>
-                h('div', { className: 'st-exclusion-row', key: id }, identity(id),
-                  h('button', { className: 'st-link muted', type: 'button', disabled: locked,
-                    'aria-label': `${t('removeApp')} ${names.current.get(id) || id}`,
-                    onClick: () => change(ids.filter((item) => item !== id)) }, t('removeApp')))) :
-                h('div', { className: 'st-exclusion-empty' }, h('p', null, t('noExcludedApps')), h('p', null, t('noExcludedHint'))))),
-            h('section', { className: 'st-exclusion-section', 'aria-label': t('availableApps') },
-              h('h3', null, t('availableApps')),
-              h('div', { className: 'st-exclusion-tools' },
-                h('input', { type: 'search', className: 'st-exclusion-search', value: query, placeholder: t('searchApps'),
-                  'aria-label': t('searchApps'), onChange: (event) => setQuery(event.target.value) }),
-                h('button', { className: 'st-btn ghost', type: 'button', disabled: loading,
-                  onClick: () => setRefresh((value) => value + 1) }, t('refreshApps'))),
-              loading ? h('div', { className: 'st-exclusion-empty', role: 'status' }, t('loadingApps')) :
-              loadError ? h('div', { className: 'st-error', role: 'alert' }, `${t('appsLoadFailed')}: ${loadError}`) :
-              h('div', { className: 'st-exclusion-list' }, matches.length ? matches.map((app) =>
-                h('label', { className: 'st-exclusion-row', key: app.bundleId },
-                  h('input', { type: 'checkbox', checked: ids.includes(app.bundleId), disabled: locked,
-                    'aria-label': `${t('appExcluded')}: ${app.name} (${app.bundleId})`,
-                    onChange: (event) => change(event.target.checked ? [...ids, app.bundleId] : ids.filter((id) => id !== app.bundleId)) }),
-                  identity(app.bundleId, app.name))) : h('div', { className: 'st-exclusion-empty' }, t(search ? 'noMatchingApps' : 'noRunningApps'))))),
+          h('div', { className: 'st-exclusion-tools' },
+            h('input', { type: 'search', className: 'st-exclusion-search', value: query, placeholder: t('searchApps'),
+              'aria-label': t('searchApps'), onChange: (event) => setQuery(event.target.value) }),
+            h('button', { className: 'st-btn ghost', type: 'button', disabled: loading,
+              onClick: () => setRefresh((value) => value + 1) }, t('refreshApps'))),
+          h('div', { className: 'st-exclusion-filters', role: 'group', 'aria-label': t('filterApps') },
+            h('button', { className: 'st-btn', type: 'button', 'aria-pressed': !onlyExcluded, onClick: () => setOnlyExcluded(false) }, `${t('allApps')} (${choices.size})`),
+            h('button', { className: 'st-btn', type: 'button', 'aria-pressed': onlyExcluded, onClick: () => setOnlyExcluded(true) }, `${t('excludedList')} (${ids.length})`)),
+          loading && h('p', { className: 'st-note', role: 'status' }, t('loadingApps')),
+          loadError && h('div', { className: 'st-error', role: 'alert' }, `${t('appsLoadFailed')}: ${loadError}`),
+          h('div', { className: 'st-exclusion-list' }, matches.length ? matches.map((app) =>
+            h('label', { className: 'st-exclusion-row', key: app.bundleId },
+              h('input', { type: 'checkbox', checked: ids.includes(app.bundleId), disabled: locked,
+                'aria-label': `${t('appExcluded')}: ${app.name} (${app.bundleId})`,
+                onChange: (event) => change(event.target.checked ? [...new Set([...ids, app.bundleId])] : ids.filter((id) => id !== app.bundleId)) }),
+              h('span', { className: 'st-exclusion-identity', title: app.bundleId }, h('span', null, app.name),
+                !available.has(app.bundleId) && h('small', null, t('notRunning'))))) :
+            h('div', { className: 'st-exclusion-empty' }, t(search ? 'noMatchingApps' : onlyExcluded ? 'noExcludedApps' : 'noRunningApps'))),
           h('div', { className: 'st-exclusion-footer' },
             h('span', { role: 'status', 'aria-live': 'polite' }, t(dirty ? 'appsUnsaved' : didSave ? 'appsSaved' : 'appsUnchanged')),
             h('button', { className: 'st-btn ghost', type: 'button', disabled: locked || !dirty,
@@ -622,7 +835,174 @@ label.st-exclusion-row { cursor:pointer; }
                   else setSaveError(t('saveAppsFailed'))
                 } finally { setSaving(false) }
               } }, t(saving ? 'savingApps' : 'saveApps'))),
-          saveError && h('div', { className: 'st-error', role: 'alert' }, saveError)))
+          saveError && h('div', { className: 'st-error', role: 'alert' }, saveError))))
+    }
+
+    function DateTabGhost({ entry, done }) {
+      const nodeRef = React.useRef<HTMLDivElement | null>(null)
+      React.useLayoutEffect(() => {
+        let active = true
+        const animation = nodeRef.current.animate([{ transform: 'translateX(0)' }, { transform: `translateX(${entry.delta}px)` }],
+          { duration: 160, easing: entry.easing })
+        void animation.finished.then(() => { if (active) done() }, (cause) => {
+          if (active && cause?.name !== 'AbortError') { console.error('[screen-trail] date-strip.exit', cause); done() }
+        })
+        return () => { active = false; animation.cancel() }
+      }, [entry])
+      return h('div', { ref: nodeRef, className: 'st-btn st-tab st-tab-exit', 'aria-hidden': true, inert: true, 'data-exit-date': entry.date,
+        style: { left: `${entry.left}px`, width: `${entry.width}px` } }, entry.content)
+    }
+
+    function DateStrip({ selectedDate, range, label, children }) {
+      const rootRef = React.useRef<HTMLDivElement | null>(null)
+      const previousRange = React.useRef(range)
+      const snapshots = React.useRef(new Map<string, DateTabSnapshot>())
+      const moves = React.useRef(new Map<HTMLElement, Animation>())
+      const [position, setPosition] = React.useState<{ left: number; width: number } | null>(null)
+      const [exits, setExits] = React.useState<DateTabExit[]>([])
+      const items = React.Children.toArray(children) as Array<import('react').ReactElement<{ title: string; children: import('react').ReactNode }>>
+      React.useLayoutEffect(() => {
+        const root = rootRef.current
+        const selected = root.querySelector<HTMLButtonElement>('[aria-selected="true"]')
+        if (!selected) throw new Error(`Date strip has no selected tab: ${selectedDate}`)
+        selected.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+        const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+        const oneStep = shiftDate(previousRange.current, 1) === range || shiftDate(previousRange.current, -1) === range
+        const animate = oneStep && snapshots.current.size > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        const direction = range > previousRange.current ? -1 : 1
+        const step = selected.offsetWidth + parseFloat(getComputedStyle(root).columnGap)
+        const easing = getComputedStyle(root).getPropertyValue('--st-ease').trim()
+        if (previousRange.current !== range) {
+          // 相邻窗口只平移一格；出界日期保留为无交互副本，避免边缘先空掉再补字。
+          setExits(animate ? [...snapshots.current.values()].filter((item) => !tabs.some((tab) => tab.title === item.date))
+            .map((item) => ({ ...item, left: item.left + root.scrollLeft, delta: direction * step, easing })) : [])
+          for (const tab of tabs) {
+            const old = snapshots.current.get(tab.title)
+            const matrix = getComputedStyle(tab).transform
+            const offset = matrix === 'none' ? 0 : new DOMMatrixReadOnly(matrix).m41
+            const nextLeft = tab.offsetLeft - root.scrollLeft
+            const returning = root.querySelector<HTMLElement>(`[data-exit-date="${tab.title}"]`)
+            // 快速反向时从正在退场的实际位置接回，不能把同一天重新送回屏幕外。
+            const from = old ? old.left + offset : returning
+              ? returning.getBoundingClientRect().left - root.getBoundingClientRect().left : nextLeft - direction * step
+            moves.current.get(tab)?.cancel()
+            if (animate && Math.abs(from - nextLeft) > .5) {
+              const animation = tab.animate([{ transform: `translateX(${from - nextLeft}px)` }, { transform: 'translateX(0)' }], { duration: 160, easing })
+              moves.current.set(tab, animation)
+              void animation.finished.then(() => { if (moves.current.get(tab) === animation) moves.current.delete(tab) }, (cause) => {
+                if (moves.current.get(tab) === animation) moves.current.delete(tab)
+                if (cause?.name !== 'AbortError') console.error('[screen-trail] date-strip.move', { date: tab.title, error: String(cause) })
+              })
+            }
+          }
+        }
+        previousRange.current = range
+        const measure = () => {
+          const next = { left: selected.offsetLeft, width: selected.offsetWidth }
+          setPosition((previous) => previous?.left === next.left && previous?.width === next.width ? previous : next)
+          snapshots.current = new Map(tabs.map((tab) => [tab.title, { date: tab.title, left: tab.offsetLeft - root.scrollLeft,
+            width: tab.offsetWidth, content: items.find((item) => item.props.title === tab.title).props.children }]))
+        }
+        // 首次定位在绘制前完成；后续只移动一个选中块，不让各按钮分别闪入闪出。
+        measure()
+        const observer = new ResizeObserver(measure)
+        observer.observe(root); observer.observe(selected)
+        return () => observer.disconnect()
+      }, [selectedDate, range])
+      React.useEffect(() => () => { for (const animation of moves.current.values()) animation.cancel() }, [])
+      return h('div', { className: 'st-tabs', role: 'tablist', 'aria-label': label, ref: rootRef },
+        position && h('span', { className: 'st-tab-indicator', 'aria-hidden': true,
+          style: { width: `${position.width}px`, transform: `translateX(${position.left}px)` } }), children,
+        exits.map((entry) => h(DateTabGhost, { key: entry.date, entry, done: () => setExits((current) => current.filter((item) => item !== entry)) })))
+    }
+
+    function DelayedLoadingText({ busy, requestKey, text }) {
+      const [shownKey, setShownKey] = React.useState<string | null>(null)
+      React.useEffect(() => {
+        setShownKey(null)
+        if (!busy) return undefined
+        // 只推迟提示，不推迟数据；请求身份变化或完成时取消计时，旧日期提示不能晚到。
+        const timer = setTimeout(() => setShownKey(requestKey), 300)
+        return () => clearTimeout(timer)
+      }, [busy, requestKey])
+      return busy && shownKey === requestKey ? text : null
+    }
+
+    function ScreenshotPreview({ id, frame, index, total, onMove, onClose, t, locale }) {
+      const dialogRef = React.useRef<HTMLDialogElement | null>(null)
+      const imageRef = React.useRef<PreviewImage | null>(null)
+      const [displayed, setDisplayed] = React.useState<PreviewImage | null>(null)
+      const [previous, setPrevious] = React.useState<PreviewImage | null>(null)
+      const [loading, setLoading] = React.useState(false)
+      const [error, setError] = React.useState<string | null>(null)
+      const [retry, setRetry] = React.useState(0)
+      const clearImages = () => { imageRef.current = null; setDisplayed(null); setPrevious(null) }
+      React.useEffect(() => {
+        let active = true
+        const dialog = dialogRef.current
+        if (id && !dialog.open) dialog.showModal()
+        else if (!id) {
+          if (dialog.open) dialog.close()
+          // 原生 display/overlay 退场可能取消 transitionend；等待真实动画完成，不猜测关闭时长。
+          const animations = dialog.getAnimations()
+          if (!animations.length) clearImages()
+          else void Promise.allSettled(animations.map((animation) => animation.finished)).then((results) => {
+            if (!active) return
+            for (const result of results) if (result.status === 'rejected' && result.reason?.name !== 'AbortError') {
+              console.error('[screen-trail] screenshot.exit', { error: String(result.reason) })
+            }
+            if (!dialog.open) clearImages()
+          })
+        }
+        return () => { active = false }
+      }, [Boolean(id)])
+      React.useEffect(() => {
+        if (!id) { setLoading(false); setError(null); return undefined }
+        let active = true
+        setLoading(true); setError(null)
+        const image = new Image()
+        const src = api(`image?id=${encodeURIComponent(id)}`)
+        image.src = src
+        // 解码成功才交接图片和标题；快速连续切换时，过期请求不能覆盖当前选择。
+        void image.decode().then(() => {
+          if (!active) return
+          const next = { id, src, frame }
+          setPrevious(imageRef.current?.id !== id && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? imageRef.current : null)
+          imageRef.current = next; setDisplayed(next); setLoading(false)
+        }).catch((cause) => {
+          if (!active) return
+          const message = String(cause?.message || cause)
+          console.error('[screen-trail] screenshot.decode', { id, src, error: message })
+          setError(message); setLoading(false)
+        })
+        return () => { active = false }
+      }, [id, retry])
+      return h('dialog', { className: 'st-preview', ref: dialogRef, 'aria-label': t('openImage'), 'data-window-drag-exclude': true,
+        onCancel: (event) => { event.preventDefault(); onClose() },
+        onClose: () => { if (!dialogRef.current.open) onClose() },
+        onKeyDown: (event) => {
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); onMove(event.key === 'ArrowLeft' ? -1 : 1) }
+        } },
+        h('div', { className: 'st-preview-toolbar' },
+          h('div', { className: 'st-preview-caption' }, h('strong', null, displayed?.frame?.title || t('evidence')),
+            h('small', null, displayed?.frame ? `${journalDate(displayed.frame.at)} · ${clockTime(displayed.frame.at, locale)}` : '')),
+          h('button', { className: 'st-btn ghost icon', type: 'button', 'aria-label': t('previousImage'), disabled: index <= 0, onClick: () => onMove(-1) }, icon('left')),
+          h('button', { className: 'st-btn ghost icon', type: 'button', 'aria-label': t('nextImage'), disabled: index < 0 || index === total - 1, onClick: () => onMove(1) }, icon('right')),
+          h('button', { className: 'st-btn ghost icon', type: 'button', 'aria-label': t('closeImage'), onClick: onClose }, icon('close'))),
+        h('div', { className: 'st-preview-stage', 'aria-busy': loading },
+          h('div', { className: 'st-preview-images' },
+            previous && h('img', { key: `previous:${previous.id}`, src: previous.src, alt: '', 'aria-hidden': true }),
+            displayed && h('img', { key: displayed.id, src: displayed.src, alt: displayed.frame?.title || t('openImage'),
+              onError: () => {
+                console.error('[screen-trail] screenshot.render', { id: displayed.id, src: displayed.src })
+                setError(`${displayed.id}: ${t('imageUnavailable')}`)
+              },
+              onAnimationEnd: () => { if (imageRef.current?.id === displayed.id) setPrevious(null) } })),
+          loading && h('span', { className: 'st-preview-loading', role: 'status' }, t('loadingImage')),
+          error && h('div', { className: 'st-error st-preview-error', role: 'alert' },
+            `${t('imageUnavailable')} ${id} · ${error}`,
+            h('button', { className: 'st-btn', type: 'button', onClick: () => setRetry((value) => value + 1) }, t('retry')))),
+        h('div', { className: 'st-preview-footer' }, index >= 0 && h('span', null, `${index + 1} / ${total}`), t('previewHint')))
     }
 
     function Panel(props) {
@@ -637,7 +1017,6 @@ label.st-exclusion-row { cursor:pointer; }
       const [preview, setPreview] = React.useState<string | null>(null)
       const [confirming, setConfirming] = React.useState(false)
       const seq = React.useRef(0)
-      const previewRef = React.useRef<HTMLDivElement | null>(null)
       const pageRef = React.useRef<HTMLDivElement | null>(null)
       const today = journalDate(Date.now())
       const [selectedDate, setSelectedDate] = React.useState(today)
@@ -647,6 +1026,16 @@ label.st-exclusion-row { cursor:pointer; }
       const [eventsLoading, setEventsLoading] = React.useState(false)
       const [eventRetry, setEventRetry] = React.useState(0)
       const eventCache = React.useRef<EventPage | null>(null)
+      const [settingsOpen, setSettingsOpen] = React.useState(false)
+      const [settingsVisited, setSettingsVisited] = React.useState(false)
+      const [settingsDrafts, setSettingsDrafts] = React.useState<Record<string, boolean>>({})
+      const settingsRef = React.useRef<HTMLDialogElement | null>(null)
+      const bodyRef = React.useRef<HTMLDivElement | null>(null)
+      const [settingsSection, setSettingsSection] = React.useState<SettingsSection>('capture')
+      const [tabEnd, setTabEnd] = React.useState(selectedDate > shiftDate(today, -3) ? today : shiftDate(selectedDate, 3))
+      const reportDirty = React.useCallback((section: string, dirty: boolean) => {
+        setSettingsDrafts((previous) => previous[section] === dirty ? previous : { ...previous, [section]: dirty })
+      }, [])
 
       React.useEffect(() => {
         const page = pageRef.current
@@ -688,8 +1077,12 @@ label.st-exclusion-row { cursor:pointer; }
               records = [...records, ...result.records]; cursor = result.nextCursor; loaded++
             }
             if (controller.signal.aborted || !result) return
-            const next = { ...result, records, nextCursor: cursor, pages: loaded }
+            const knownIds = new Set(previous?.date === selectedDate ? previous.records.map((record) => record.id) : records.map((record) => record.id))
+            // 日期交接不重播整页入场；同日新增的卡片才单独入场，已有节点保持不变。
+            const enteringIds = records.filter((record) => !knownIds.has(record.id)).slice(0, 5).map((record) => record.id)
+            const next = { ...result, records, nextCursor: cursor, pages: loaded, enteringIds }
             eventCache.current = next; setEventPage(next)
+            if (previous?.date !== selectedDate) setOpen(null)
           } catch (cause) {
             if (!controller.signal.aborted) setEventError(String(cause.message || cause))
           } finally { if (!controller.signal.aborted) setEventsLoading(false) }
@@ -726,15 +1119,12 @@ label.st-exclusion-row { cursor:pointer; }
       }, [])
 
       React.useEffect(() => {
-        if (!preview) return undefined
-        const node = previewRef.current
-        if (node && typeof node.focus === 'function') node.focus()
-        const onKey = (event) => {
-          if (event.key === 'Escape') setPreview(null)
-        }
-        window.addEventListener('keydown', onKey)
-        return () => window.removeEventListener('keydown', onKey)
-      }, [preview])
+        const dialog = settingsRef.current
+        if (!dialog) return
+        // 原生模态框管理焦点圈定、背景隔离与关闭后的焦点归还；关闭不卸载表单草稿。
+        if (settingsOpen && !dialog.open) dialog.showModal()
+        else if (!settingsOpen && dialog.open) dialog.close()
+      }, [settingsOpen, settingsVisited])
 
       const act = React.useCallback(async (action: string, extra?: Record<string, unknown>) => {
         seq.current += 1
@@ -746,7 +1136,7 @@ label.st-exclusion-row { cursor:pointer; }
             body: JSON.stringify({ action, ...(extra || {}) }),
           })
           const next = await response.json()
-          if (!next || next.ok !== true) throw new Error((next && next.error) || `HTTP ${response.status}`)
+          if (!response.ok || !next || next.ok !== true) throw new Error((next && next.error) || `HTTP ${response.status}`)
           setState(next)
           setError(null)
           return next
@@ -758,8 +1148,35 @@ label.st-exclusion-row { cursor:pointer; }
         }
       }, [])
 
-      const records = eventPage?.date === selectedDate ? eventPage.records : []
+      const hasEventPage = eventPage?.date === selectedDate
+      const displayDate = eventPage?.date || selectedDate
+      const records = eventPage?.records || []
+      // 选择与展示日期分开：新结果确认前保留旧页面，并明确标记正在读取的目标日期。
+      const dayLoading = !hasEventPage && !eventError && state?.ready !== false
       const observations = (state && Array.isArray(state.observations)) ? state.observations : []
+      const galleryByImage = new Map<string, PreviewFrame>()
+      // 事件封面和证据可能指向同一张图片；按图片身份归并，保留所有可打开的记录 ID。
+      for (const record of [...records, ...observations]) {
+        const analysis = 'analysis' in record ? record.analysis : null
+        const evidence = 'evidence' in record ? record.evidence : []
+        const cover = 'coverObservationId' in record ? evidence?.find((frame) => frame.id === record.coverObservationId) : null
+        const frames = [{ id: record.id, imageId: record.imageId, at: cover?.at ?? record.at,
+          title: analysis?.activity || record.context?.title || t('untitled') },
+        ...(evidence || []).map((frame) => ({ ...frame, title: analysis?.activity || t('evidence') }))]
+        for (const frame of frames) {
+          const key = frame.imageId || frame.id
+          const shared = galleryByImage.get(key)
+          if (shared) shared.aliases.push(frame.id)
+          else galleryByImage.set(key, { id: frame.id, at: frame.at, title: frame.title, aliases: [frame.id] })
+        }
+      }
+      const gallery = [...galleryByImage.values()]
+      const previewIndex = gallery.findIndex((frame) => frame.aliases.includes(preview))
+      const previewFrame = gallery[previewIndex]
+      const movePreview = (offset) => {
+        const next = gallery[previewIndex + offset]
+        if (previewIndex >= 0 && next) setPreview(next.id)
+      }
       const hasData = Number(state?.activityCount) > 0 || observations.length > 0
       const running = Boolean(state && state.running)
       const screenWaiting = Boolean(state && state.captureSource === 'waiting')
@@ -768,25 +1185,35 @@ label.st-exclusion-row { cursor:pointer; }
       const analyzing = Boolean(state && state.analyzing)
       const denied = Boolean(state && state.permission === 'denied')
       const started = Boolean(state && (Number(state.captures) > 0 || state.activityCount > 0))
-      const intervalSec = (state && state.analysisWindowSec) || 300
       const sampleIntervalSec = state?.sampleIntervalSec ?? 5
-      const intervalOptions = Array.from(new Set([30, 60, 120, 300, intervalSec]))
-        .sort((left, right) => left - right)
 
       React.useEffect(() => {
         if (!hasData && confirming) setConfirming(false)
       }, [hasData, confirming])
 
-      const intervalLabel = (value) => {
-        if (value < 60) return `${value} ${t('seconds')}`
-        const minutes = Math.round(value / 60)
-        return `${minutes} ${minutes === 1 ? t('oneMinute') : t('minutes')}`
-      }
-
       const statusText = `${state && state.capturePaused ? t('draining') : screenWaiting ? t('screenWaiting') : state && state.captureSource === 'starting' ? t('eventStarting') : running ? t('recording') : started ? t('paused') : t('idle')}${analyzing ? ` · ${t('working')}` : ''}`
-      const chooseDay = (day) => { if (day && day !== selectedDate) { setSelectedDate(day); setPageCount(1); setOpen(null) } }
+      const chooseDay = (day) => {
+        if (!day || day === selectedDate || day > today) return
+        setSelectedDate(day); setPageCount(1); setEventError(null)
+        // 越界只补到刚好可见：相邻日期每次仅平移一格，不突然跳回中间。
+        setTabEnd((end) => day < shiftDate(end, -6) ? shiftDate(day, 6) : day > end ? day : end)
+      }
       const dateLabel = (day) => day === today ? t('today') : day === shiftDate(today, -1) ? t('yesterday') : day.slice(5).replace('-', '/')
-      const tabEnd = selectedDate > shiftDate(today, -3) ? today : shiftDate(selectedDate, 3)
+      const dayAt = new Date(`${displayDate}T12:00:00+08:00`)
+      // 新页面提交后再复位滚动，不能在等待响应时把仍可见的旧内容突然拉回顶部。
+      React.useLayoutEffect(() => {
+        if (eventPage) bodyRef.current?.scrollTo({ top: 0, behavior: 'instant' })
+      }, [eventPage?.date])
+      const sections = [
+        { id: 'capture', label: 'captureSettings', icon: 'capture' },
+        { id: 'model', label: 'model', icon: 'spark' },
+        { id: 'privacy', label: 'privacySettings', icon: 'shield' },
+        { id: 'advanced', label: 'advanced', icon: 'advanced' },
+      ] as const
+      const chooseSection = (id: SettingsSection) => {
+        setSettingsSection(id)
+        settingsRef.current?.querySelector('.st-settings-body')?.scrollTo({ top: 0, behavior: 'instant' })
+      }
 
       return h('div', { className: 'st-page', ref: pageRef, 'data-screen-trail-surface': true },
         h('style', { key: 'style' }, CSS),
@@ -795,98 +1222,45 @@ label.st-exclusion-row { cursor:pointer; }
           h('div', { className: 'st-headrow' },
             h('div', { className: 'st-titleblock', 'data-window-drag': true },
               h('h1', { className: 'st-title' }, t('title')),
-              h('p', { className: 'st-intro' }, t('intro')),
             ),
             h('span', { className: 'st-status', role: 'status', 'aria-live': 'polite' },
               h('span', { className: `st-dot${busy ? ' busy' : running && !screenWaiting ? ' live' : ''}` }),
               statusText,
-            ),
-            h('label', { className: 'st-interval' },
-              t('sampling'),
-              h('input', {
-                key: sampleIntervalSec,
-                className: 'st-select', type: 'number', min: 1, step: 1,
-                style: { width: '76px' }, defaultValue: String(sampleIntervalSec), disabled: pending || !state,
-                'aria-label': t('sampling'),
-                onBlur: (event) => {
-                  const value = Number(event.target.value)
-                  event.target.value = String(sampleIntervalSec)
-                  if (value !== sampleIntervalSec) void act('setSampleInterval', { intervalSec: value })
-                },
-                onKeyDown: (event) => { if (event.key === 'Enter') event.currentTarget.blur() },
-              }),
-              t('seconds'),
-            ),
-            h('label', { className: 'st-interval' },
-              t('interval'),
-              h('select', {
-                className: 'st-select',
-                value: String(intervalSec),
-                disabled: pending,
-                'aria-label': t('interval'),
-                onChange: (event) => { void act('setInterval', { intervalSec: Number(event.target.value) }) },
-              }, intervalOptions.map((value) => h('option', { key: value, value: String(value) },
-                intervalLabel(value),
-              ))),
             ),
             h('button', {
               className: `st-btn${running ? '' : ' primary'}`,
               type: 'button',
               disabled: pending || Boolean(state && state.ready === false),
               onClick: () => { void act(running ? 'stop' : 'start') },
-            }, running ? t('stop') : t('start')),
+            }, icon(running ? 'pause' : 'play', 14), running ? t('stop') : t('start')),
             h('button', {
               className: 'st-btn',
               type: 'button',
               disabled: pending || !observations.some((item) => item.analysisStatus === 'pending') || Boolean(state && state.ready === false),
               onClick: () => { void act('analyzeNow') },
-            }, t('capture')),
-            hasData && (confirming
-              ? h('span', { className: 'st-confirm', key: 'confirm' },
-                t('confirmClear'),
-                h('button', {
-                  className: 'st-btn',
-                  type: 'button',
-                  onClick: () => { setConfirming(false); void act('clear') },
-                }, t('yes')),
-                h('button', {
-                  className: 'st-btn ghost',
-                  type: 'button',
-                  onClick: () => setConfirming(false),
-                }, t('no')),
-              )
-              : h('button', {
-                key: 'clear',
-                className: 'st-btn ghost',
-                type: 'button',
-                disabled: pending,
-                onClick: () => setConfirming(true),
-              }, t('clear'))),
+            }, icon('spark', 14), t('capture')),
+            h('button', { className: 'st-btn ghost', type: 'button', disabled: !state?.ready,
+              'aria-haspopup': 'dialog', 'aria-controls': 'st-settings', 'aria-expanded': settingsOpen,
+              onClick: () => { setSettingsVisited(true); setSettingsOpen(true) } },
+              icon('settings', 14), t('settings'), Object.values(settingsDrafts).some(Boolean) && h('span', { className: 'st-unsaved', title: t('unsavedChanges'), 'aria-label': t('unsavedChanges') })),
           ),
-          state?.ready && h(ModelSettings, { state, pending, act, t }),
-          state?.ready && h(ExclusionSettings, { state, pending, act, t }),
-          state && h('div', { className: 'st-stats' },
-            h('span', null, `${t('sampling')}: ${sampleIntervalSec} ${t('seconds')}`),
-            h('span', null, `${t('samples')}: ${state.captures || 0}`),
-            h('span', null, `${t('keyframes')}: ${state.keyframes || 0}`),
+          h('div', { className: 'st-overview' },
             h('span', null, `${t('activities')}: ${state?.activityCount ?? 0}`),
-            h('span', null, `${t('queued')}: ${state.queueLength || 0}`),
-            h('span', null, `${t('analysed')}: ${state.analyses || 0}`),
-            h('span', null, `${t('modelCalls')}: ${state.modelCalls || 0}`),
-            h('span', null, `${t('reuse')}: ${state.reusedImages || 0}`),
-            h('span', null, `${t('eventSource')}: ${t(({ ready: 'eventReady', waiting: 'screenWaiting', starting: 'eventStarting', failed: 'eventFailed' })[state.captureSource] || 'eventStopped')}`),
+            h('span', null, `${t('queued')}: ${state?.queueLength || 0}`),
+            h('span', null, `${t('model')}: ${state?.modelSettings?.model || state?.hostModel?.model || t('hostModel')}`),
+            h('span', null, `${state?.excludedApps?.length || 0} ${t('appsCount')}`),
           ),
         ),
         h('nav', { className: 'st-dates', 'aria-label': t('journalDates') },
           h('div', { className: 'st-datebar' },
             h('button', { type: 'button', className: 'st-btn', 'aria-label': t('previousDay'),
-              onClick: () => chooseDay(shiftDate(selectedDate, -1)) }, '‹'),
-            h('div', { className: 'st-tabs', role: 'tablist', 'aria-label': t('journalDates') },
+              onClick: () => chooseDay(shiftDate(selectedDate, -1)) }, icon('left', 14)),
+            h(DateStrip, { selectedDate, range: tabEnd, label: t('journalDates') },
               Array.from({ length: 7 }, (_, index) => {
                 const day = shiftDate(tabEnd, index - 6)
                 return h('button', { type: 'button', className: 'st-btn st-tab', role: 'tab', key: day, id: `st-date-${day}`,
                   'aria-controls': 'st-day-events', 'aria-selected': day === selectedDate, tabIndex: day === selectedDate ? 0 : -1,
-                  title: day, onClick: () => chooseDay(day),
+                  title: day, 'aria-label': `${day} ${dateLabel(day)}`, onClick: () => chooseDay(day),
                   onKeyDown: (event) => {
                     let next
                     if (event.key === 'ArrowLeft') next = shiftDate(day, -1)
@@ -894,17 +1268,31 @@ label.st-exclusion-row { cursor:pointer; }
                     else if (event.key === 'Home') next = shiftDate(tabEnd, -6)
                     else if (event.key === 'End') next = tabEnd
                     if (next) { event.preventDefault(); chooseDay(next); requestAnimationFrame(() => document.getElementById(`st-date-${next}`)?.focus()) }
-                  } }, dateLabel(day))
+                  } }, h('small', null, day === today || day === shiftDate(today, -1) ? dateLabel(day) :
+                    new Date(`${day}T12:00:00+08:00`).toLocaleDateString(locale, { timeZone: 'Asia/Taipei', weekday: 'short' })),
+                  h('strong', null, day.slice(8)))
               })),
             h('button', { type: 'button', className: 'st-btn', 'aria-label': t('nextDay'), disabled: selectedDate >= today,
-              onClick: () => chooseDay(shiftDate(selectedDate, 1)) }, '›'),
-            h('input', { type: 'date', className: 'st-select st-dateinput', value: selectedDate, max: today,
-              'aria-label': t('chooseDate'), onChange: (event) => { if (event.target.validity.valid) chooseDay(event.target.value) } }),
+              onClick: () => chooseDay(shiftDate(selectedDate, 1)) }, icon('right', 14)),
+            h('span', { className: 'st-datepicker' },
+              h('input', { type: 'date', className: 'st-select st-dateinput', value: selectedDate, max: today,
+                'aria-label': t('chooseDate'), onChange: (event) => { if (event.target.validity.valid) chooseDay(event.target.value) } }), icon('calendar', 14)),
           )),
-        h('div', { className: 'st-body' },
-          h('div', { className: 'st-inner', role: 'tabpanel', id: 'st-day-events', 'aria-labelledby': `st-date-${selectedDate}` },
-            h('h2', { className: 'st-dayheading' }, h('span', null, selectedDate),
-              h('span', null, `${t('activities')}: ${eventPage?.date === selectedDate ? eventPage.total : '—'}`)),
+        h('div', { className: 'st-body', ref: bodyRef },
+          h('div', { className: 'st-inner', role: 'tabpanel', id: 'st-day-events',
+            'aria-labelledby': hasEventPage ? `st-date-${selectedDate}` : undefined, 'aria-label': `${t('activities')} ${displayDate}`,
+            'data-displayed-date': displayDate, 'aria-busy': dayLoading || eventsLoading },
+            h('h2', { className: 'st-dayheading' },
+              h('span', { className: 'st-date-title' },
+                h('span', { className: 'st-date-caption' },
+                  h('strong', null, dayAt.toLocaleDateString(locale, { timeZone: 'Asia/Taipei', month: 'long', day: 'numeric', weekday: 'long' })),
+                  h('time', { dateTime: displayDate }, displayDate))),
+              h('span', { className: 'st-day-total' },
+                h('span', { className: 'st-day-count' }, h('strong', null, eventPage ? eventPage.total : '—'), t('activities')),
+                h('span', { className: 'st-day-refresh', role: 'status', 'aria-atomic': true },
+                  h(DelayedLoadingText, { busy: dayLoading || eventsLoading,
+                    requestKey: `${selectedDate}:${state?.eventsRevision ?? ''}:${pageCount}:${eventRetry}`,
+                    text: `${selectedDate} · ${t('loadingEvents')}` })))),
             state && running && state.selfExcluded && h('section', { className: 'st-banner', role: 'status' }, h('p', null, t('selfExcluded'))),
             state && running && state.excludedApp && h('section', { className: 'st-banner', role: 'status' }, h('p', null, `${t('excludedNow')}: ${state.excludedApp}`)),
             state && state.capturePaused && h('section', { className: 'st-banner', role: 'status' },
@@ -952,10 +1340,10 @@ label.st-exclusion-row { cursor:pointer; }
             ),
             error && !denied && h('div', { className: 'st-error', key: 'error', role: 'alert' },
               h('code', null, shortError(error))),
-            eventError && h('div', { className: 'st-error', role: 'alert' }, h('span', null, eventError),
+            eventError && h('div', { className: 'st-error', role: 'alert' }, h('span', null, `${selectedDate}: ${eventError}`),
               h('button', { type: 'button', className: 'st-btn', onClick: () => { eventCache.current = null; setEventRetry((value) => value + 1) } }, t('retry'))),
-            eventsLoading && h('div', { className: 'st-note', role: 'status' }, t('loadingEvents')),
-            records.length === 0 && !eventsLoading && !eventError
+            eventPage && h('div', { className: 'st-day-content' },
+            records.length === 0
               ? h('section', { className: 'st-empty', key: 'empty' },
                 h('svg', {
                   className: 'st-mark', viewBox: '0 0 24 24', fill: 'none',
@@ -966,18 +1354,12 @@ label.st-exclusion-row { cursor:pointer; }
                   h('path', { d: 'M8.4 20.3h7.2M12 16.8v3.5' }),
                   h('circle', { cx: 12, cy: 10.5, r: 2.2, fill: 'currentColor', stroke: 'none' }),
                 ),
-                h('h2', null, t(selectedDate === today && observations.length ? 'waitingTitle' : 'dayEmpty')),
-                h('p', null, t(selectedDate === today && observations.length ? 'waitingBody' : 'dayEmptyBody')),
-                selectedDate === today && h('button', {
-                  className: 'st-btn primary',
-                  type: 'button',
-                  disabled: pending || running || Boolean(state && state.ready === false),
-                  onClick: () => { void act('start') },
-                }, screenWaiting ? t('screenWaiting') : busy ? t('working') : running ? t('recording') : t('start')),
-                selectedDate === today && h('p', { className: 'st-note' }, t(state?.platform === 'win32' ? 'windowsNote' : 'emptyNote')),
+                h('h2', null, t('dayEmpty')),
+                h('p', null, t('dayEmptyBody')),
               )
               : records.map((record) => renderRecord(record, {
-                key: record.id,
+                key: `${displayDate}:${record.id}`,
+                enterIndex: eventPage.enteringIds?.indexOf(record.id),
                 t,
                 locale,
                 expanded: open === record.id,
@@ -985,9 +1367,9 @@ label.st-exclusion-row { cursor:pointer; }
                 onPreview: () => setPreview(record.id),
                 onEvidence: (id) => setPreview(id),
                 onDelete: () => { void act('delete', { id: record.id }) },
-              })),
-            eventPage?.date === selectedDate && eventPage.nextCursor && h('button', {
-              type: 'button', className: 'st-btn st-more', disabled: eventsLoading,
+              }))),
+            eventPage?.nextCursor && h('button', {
+              type: 'button', className: 'st-btn st-more', disabled: eventsLoading || !hasEventPage, 'aria-busy': eventsLoading || dayLoading,
               onClick: () => setPageCount((value) => value + 1),
             }, t('loadMore')),
             observations.length > 0 && h('details', { className: 'st-observations' },
@@ -996,24 +1378,69 @@ label.st-exclusion-row { cursor:pointer; }
                 onPreview: () => setPreview(record.id), onDelete: () => { void act('delete', { id: record.id }) } }))),
           ),
         ),
-        preview && h('div', {
-          className: 'st-preview',
-          'data-window-drag-exclude': true,
-          key: 'preview',
-          role: 'dialog',
-          'aria-modal': 'true',
-          'aria-label': t('openImage'),
-          tabIndex: -1,
-          ref: previewRef,
-          onClick: () => setPreview(null),
-        },
-          h('img', { src: api(`image?id=${encodeURIComponent(preview)}`), alt: t('openImage') }),
-          h('button', {
-            className: 'st-preview-close',
-            type: 'button',
-            onClick: (event) => { event.stopPropagation(); setPreview(null) },
-          }, t('closeImage')),
-        ),
+        settingsVisited && state && h('dialog', { className: 'st-settings', id: 'st-settings', ref: settingsRef,
+          'aria-labelledby': 'st-settings-title', 'data-window-drag-exclude': true,
+          onCancel: (event) => { event.preventDefault(); setSettingsOpen(false) },
+          onClose: () => { setSettingsOpen(false); setConfirming(false) } },
+          h('div', { className: 'st-settings-head' },
+            h('h2', { id: 'st-settings-title' }, t('settings')),
+            h('button', { className: 'st-btn ghost icon', type: 'button', 'aria-label': t('closeSettings'),
+              onClick: () => setSettingsOpen(false) }, icon('close'))),
+          h('div', { className: 'st-settings-layout' },
+          h('nav', { className: 'st-settings-nav', role: 'tablist', 'aria-label': t('settings') },
+            sections.map((section, index) => h('button', { key: section.id, id: `st-settings-tab-${section.id}`, type: 'button',
+              className: 'st-btn', role: 'tab', 'aria-selected': settingsSection === section.id,
+              'aria-controls': `st-settings-panel-${section.id}`, tabIndex: settingsSection === section.id ? 0 : -1,
+              onClick: () => chooseSection(section.id),
+              onKeyDown: (event) => {
+                let next
+                if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (index + 1) % sections.length
+                else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (index + sections.length - 1) % sections.length
+                else if (event.key === 'Home') next = 0
+                else if (event.key === 'End') next = sections.length - 1
+                if (next !== undefined) { event.preventDefault(); chooseSection(sections[next].id)
+                  document.getElementById(`st-settings-tab-${sections[next].id}`)?.focus() }
+              } }, icon(section.icon), t(section.label),
+              settingsDrafts[section.id === 'privacy' ? 'exclusions' : section.id] &&
+                h('span', { className: 'st-unsaved', title: t('unsavedChanges'), 'aria-label': t('unsavedChanges') })))),
+          h('div', { className: 'st-settings-body' },
+            (error || state.lastError) && h('p', { className: 'st-error', role: 'alert' }, error || state.lastError),
+            h('section', { className: 'st-settings-section', role: 'tabpanel', id: 'st-settings-panel-capture',
+              'aria-labelledby': 'st-settings-tab-capture', hidden: settingsSection !== 'capture' },
+              h('h3', { id: 'st-capture-settings' }, t('captureSettings')),
+              h(CaptureSettings, { state, pending, act, t })),
+            h('section', { className: 'st-settings-section', role: 'tabpanel', id: 'st-settings-panel-model',
+              'aria-labelledby': 'st-settings-tab-model', hidden: settingsSection !== 'model' },
+              h('h3', { id: 'st-model-settings' }, t('model')),
+              h(ModelSettings, { state, pending, act, t, active: settingsOpen && settingsSection === 'model', onDirty: reportDirty })),
+            h('section', { className: 'st-settings-section', role: 'tabpanel', id: 'st-settings-panel-privacy',
+              'aria-labelledby': 'st-settings-tab-privacy', hidden: settingsSection !== 'privacy' },
+              h('h3', { id: 'st-privacy-settings' }, t('privacySettings')),
+              h(ExclusionSettings, { state, pending, act, t, active: settingsOpen && settingsSection === 'privacy', onDirty: reportDirty })),
+            h('section', { className: 'st-settings-section', role: 'tabpanel', id: 'st-settings-panel-advanced',
+              'aria-labelledby': 'st-settings-tab-advanced', hidden: settingsSection !== 'advanced' },
+              h('h3', null, t('advanced')),
+            h('details', { className: 'st-runtime' }, h('summary', null, t('runtimeDetails')),
+              h('div', { className: 'st-stats' },
+                h('span', null, `${t('sampling')}: ${sampleIntervalSec} ${t('seconds')}`),
+                h('span', null, `${t('samples')}: ${state.captures || 0}`),
+                h('span', null, `${t('keyframes')}: ${state.keyframes || 0}`),
+                h('span', null, `${t('analysed')}: ${state.analyses || 0}`),
+                h('span', null, `${t('modelCalls')}: ${state.modelCalls || 0}`),
+                h('span', null, `${t('reuse')}: ${state.reusedImages || 0}`),
+                h('span', null, `${t('eventSource')}: ${t(({ ready: 'eventReady', waiting: 'screenWaiting', starting: 'eventStarting', failed: 'eventFailed' })[state.captureSource] || 'eventStopped')}`))),
+            h('section', { className: 'st-settings-section st-danger', 'aria-labelledby': 'st-delete-settings' },
+              h('h3', { id: 'st-delete-settings' }, t('dangerZone')),
+              hasData && (confirming ? h('div', { className: 'st-confirm', role: 'group', 'aria-label': t('confirmClear') },
+                h('span', null, t('confirmClear')),
+                h('button', { className: 'st-btn', type: 'button', disabled: pending,
+                  onClick: async () => { if (await act('clear')) setConfirming(false) } }, t('yes')),
+                h('button', { className: 'st-btn ghost', type: 'button', disabled: pending,
+                  onClick: () => setConfirming(false) }, t('no'))) :
+                h('button', { className: 'st-btn', type: 'button', disabled: pending,
+                  onClick: () => setConfirming(true) }, t('clear')))))))),
+        h(ScreenshotPreview, { id: preview, frame: previewFrame, index: previewIndex, total: gallery.length,
+          onMove: movePreview, onClose: () => setPreview(null), t, locale }),
       )
     }
 
@@ -1039,22 +1466,21 @@ label.st-exclusion-row { cursor:pointer; }
           || (analysis.entities && analysis.entities.length)
           || (analysis.todos && analysis.todos.length)
           || analysis.model || (record.evidence && record.evidence.length)))
-      return h('article', { className: 'st-card', key: options.key },
-        h('button', {
-          className: 'st-thumb',
-          type: 'button',
-          title: t('openImage'),
-          'aria-label': `${t('openImage')} ${heading}`,
-          onClick: onPreview,
-        }, h('img', {
-          src: api(`image?id=${encodeURIComponent(record.id)}`),
-          alt: heading,
-          loading: 'lazy',
-        })),
+      // starting-style 只在节点首次显示时触发；稳定的日期/事件键使轮询与排序不重播旧卡片。
+      const enter = Number.isInteger(options.enterIndex) && options.enterIndex >= 0 && options.enterIndex < 5
+      const until = record.lastSeenAt > record.at
+        ? `${journalDate(record.lastSeenAt) !== journalDate(record.at) ? `${journalDate(record.lastSeenAt)} ` : ''}${clockTime(record.lastSeenAt, locale)}` : ''
+      const thumbnail = h('button', { className: 'st-thumb', type: 'button', title: t('openImage'),
+        'aria-label': `${t('openImage')} ${heading}`, onClick: onPreview },
+        h('img', { src: api(`image?id=${encodeURIComponent(record.id)}`), alt: heading, loading: 'lazy' }))
+      return h('article', { className: 'st-card', key: options.key,
+        'data-card-enter': enter ? true : undefined,
+        style: enter ? { '--st-enter-delay': `${options.enterIndex * 25}ms` } : undefined },
+        h('div', { className: 'st-record-time' },
+          h('time', { dateTime: new Date(record.at).toISOString() }, clockTime(record.at, locale)),
+          until && h('small', null, `– ${until}`)),
         h('div', { className: 'st-card-body' },
           h('div', { className: 'st-meta' },
-            h('span', null, `${clockTime(record.at, locale)}${record.lastSeenAt > record.at
-              ? `–${journalDate(record.lastSeenAt) !== journalDate(record.at) ? `${journalDate(record.lastSeenAt)} ` : ''}${clockTime(record.lastSeenAt, locale)}` : ''}`),
             record.imageReused ? h('span', null, t('reuse')) : null,
             record.reason && reasons[record.reason] ? h('span', null, t(reasons[record.reason])) : null,
             appName ? h('span', { className: 'st-app' }, appName) : null,
@@ -1063,7 +1489,7 @@ label.st-exclusion-row { cursor:pointer; }
           title ? h('p', { className: 'st-doc', title }, title) : null,
           context.url ? h('p', { className: 'st-doc', title: context.url }, context.url) : null,
           analysis && analysis.summary ? h('p', { className: 'st-summary' }, analysis.summary) : null,
-          analysis && analysis.change ? h('p', { className: 'st-summary' }, `${t('change')}: ${analysis.change}`) : null,
+          analysis && analysis.change ? h('p', { className: 'st-progress' }, `${t('change')}: ${analysis.change}`) : null,
           analysis && analysis.tags && analysis.tags.length
             ? h('div', { className: 'st-tags' }, analysis.tags.map((tag) => h('span', { className: 'st-tag', key: tag }, tag)))
             : null,
@@ -1080,6 +1506,7 @@ label.st-exclusion-row { cursor:pointer; }
                 className: 'st-link',
                 type: 'button',
                 'aria-expanded': expanded,
+                'aria-controls': `st-record-${record.id}-details`,
                 onClick: onToggle,
               }, expanded ? t('hideDetails') : t('details'))
               : null,
@@ -1090,7 +1517,7 @@ label.st-exclusion-row { cursor:pointer; }
               onClick: options.onDelete,
             }, t('deleteOne')),
           ),
-          expanded && hasDetails && h('div', { className: 'st-details' },
+          hasDetails && h(Reveal, { open: expanded, id: `st-record-${record.id}-details` }, h('div', { className: 'st-details' },
             record.evidence && record.evidence.length ? h('div', { className: 'st-section' },
               h('h4', null, `${t('evidence')} (${record.evidence.length})`),
               h('div', { className: 'st-evidence' }, record.evidence.map((frame) => h('button', { key: frame.id, className: 'st-thumb', type: 'button',
@@ -1116,8 +1543,9 @@ label.st-exclusion-row { cursor:pointer; }
             analysis.model
               ? h('p', { className: 'st-note' }, `${t('model')} ${analysis.model}`)
               : null,
-          ),
+          )),
         ),
+        thumbnail,
       )
     }
 
