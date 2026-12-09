@@ -74,7 +74,7 @@ Tools, capture and UI share the plugin service and journal.sqlite. Tool executio
 
 Node.js 24 or newer is required for built-in node:sqlite. The macOS helper targets macOS 13 or newer; Harness may require a newer system. On first use, the plugin downloads the pinned helper release for the current architecture, validates its source fingerprint, protocol, size, SHA-256 and Mach-O header, then atomically caches it under `~/.dsh/screen-trail/native/prebuilt/<version>/<arch>/`. Concurrent requests share preparation. Downloads are bounded and time out; invalid caches fail visibly and are removed for the next retry. No runtime Swift compilation or fallback to old compiled caches occurs. Application enumeration can also trigger preparation. Grant Screen Recording to DeepSeek Harness or the helper named by macOS. Accessibility and Input Monitoring are not required. Downloads, validation, permissions and protocol failures are displayed and logged through `capture.helper_*`. A Swift compiler, database server, Screenpipe and FFmpeg are not runtime dependencies.
 
-The helper is ad-hoc signed, not Developer ID signed or notarized. macOS may block its first execution. The plugin does not remove quarantine attributes, disable Gatekeeper or grant permissions. See [macOS distribution](MACOS.md) for release prerequisites and troubleshooting.
+The helper is ad-hoc signed, not Developer ID signed or notarized. macOS may block its first execution. The plugin does not remove quarantine attributes, disable Gatekeeper or grant permissions.
 
 ## Storage and Backpressure
 
@@ -120,4 +120,4 @@ npm test and npm pack build automatically. Build first if using npm pack --ignor
 
 Pushes, pull requests and manual dispatch run Node.js 24 jobs on macOS 15 and Windows. macOS runs the full unit/package suite, Swift compilation and native no-capture self-tests. Windows runs shared protocol/selection tests and the C# synthetic-frame/exclusion self-check, without capturing the desktop. Both jobs produce installable package artifacts; native Windows desktop behavior still needs manual verification.
 
-The separate `capture-v<version>` tag workflow publishes native-helper releases only after both arm64 and Intel builds pass. Ordinary CI remains read-only. See [macOS distribution](MACOS.md).
+The separate `capture-v<version>` tag workflow publishes native-helper releases only after both arm64 and Intel builds pass. Ordinary CI remains read-only.

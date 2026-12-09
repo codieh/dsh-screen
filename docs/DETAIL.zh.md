@@ -88,7 +88,7 @@ Harness 原生 Agent 提供会话历史，自动压缩和图片历史处理遵�
 
 运行环境需要 Node.js 24 或更新版本，以使用内置 `node:sqlite`。macOS 采集程序最低支持 macOS 13，宿主可能有更高系统要求；首次需要程序时自动从固定的 GitHub Release 下载当前架构版本，核对发布清单、Swift 源码指纹、协议、文件大小、SHA-256 和 Mach-O 架构后缓存于 `~/.dsh/screen-trail/native/prebuilt/<version>/<arch>/`。并发准备共享任务，下载有超时和大小限制，验证完成后原子安装；损坏缓存明确报错并移除，下次重试重新下载。新程序不使用旧版现场编译缓存，也不在下载失败后调用 Swift。Windows 继续使用系统 PowerShell 5.1 和 .NET Framework。无需单独安装 Swift、数据库服务、Screenpipe 或 FFmpeg。
 
-界面在准备和下载阶段显示对应状态；关键步骤以 `capture.helper_*` 写入日志，包含固定版本、架构、下载地址、校验结果与错误。固定版本不存在会明确显示 HTTP 404，不能改用 latest 或不匹配程序。辅助程序只有 ad-hoc 临时签名，没有 Developer ID 签名或 Apple 公证，首次执行可能被 macOS 拦截。插件不修改 Gatekeeper、隔离标记或录屏权限。具体发布流程见 [macOS 分发说明](MACOS.md)。
+界面在准备和下载阶段显示对应状态；关键步骤以 `capture.helper_*` 写入日志，包含固定版本、架构、下载地址、校验结果与错误。固定版本不存在会明确显示 HTTP 404，不能改用 latest 或不匹配程序。辅助程序只有 ad-hoc 临时签名，没有 Developer ID 签名或 Apple 公证，首次执行可能被 macOS 拦截。插件不修改 Gatekeeper、隔离标记或录屏权限。
 
 启动时由 macOS 请求“屏幕录制”授权，请允许 DeepSeek Harness 或系统列出的辅助程序；按系统要求重新开始记录或重启应用。不要求“辅助功能”和“输入监控”。下载、校验、权限和原生协议失败都会明确显示。
 
@@ -154,4 +154,4 @@ TypeScript 源码位于 `src/`，宿主执行 `dist/` 中的 JavaScript。`npm c
 
 推送、Pull Request 或手动触发时，在 Node.js 24 的 macOS 15 和 Windows 作业安装锁定的构建依赖。macOS 执行完整单元与打包边界检查、Swift 编译和原生无录屏自测；Windows 执行共享协议、选图测试以及 C# 内存合成图像和名单规则自测，不采集桌面。两平台生成可下载的安装包。检查失败会阻止后续步骤；Windows 真实桌面行为仍需实机验证。
 
-原生辅助程序通过独立的 `capture-v<version>` 标签流水线发布；arm64 和 Intel 两个构建全部通过后才公开 Release。普通 CI 不持有发布写权限。详细步骤见 [macOS 分发说明](MACOS.md)。
+原生辅助程序通过独立的 `capture-v<version>` 标签流水线发布；arm64 和 Intel 两个构建全部通过后才公开 Release。普通 CI 不持有发布写权限。

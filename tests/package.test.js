@@ -57,7 +57,7 @@ test('npm package contains valid runtime files but no development or local data'
   for (const file of ['package.json', 'dist/index.js', 'dist/index.d.ts', 'dist/client.js', 'dist/trail.js', 'dist/frames.js',
     'dist/capture.js', 'dist/mac-helper.js', 'dist/windows-capture.js', 'dist/platform.js', 'dist/analysis-response.js', 'dist/event-tools.js', 'dist/storage.js',
     'dist/batches.js', 'native/capture.swift', 'native/release.json', 'native/capture-windows.cs', 'native/capture-windows.ps1', 'cordis.patch.yml',
-    'locale/en.json', 'locale/zh.json', 'icon.svg', 'docs/DETAIL.md', 'docs/DETAIL.zh.md', 'docs/MACOS.md', 'docs/preview.svg', 'docs/hero.svg']) {
+    'locale/en.json', 'locale/zh.json', 'icon.svg', 'docs/DETAIL.md', 'docs/DETAIL.zh.md', 'docs/preview.svg', 'docs/hero.svg']) {
     assert.ok(files.includes(file), `required runtime file missing from package: ${file}`)
   }
   for (const target of Object.values(manifest.exports)) {
