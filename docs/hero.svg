@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="620" viewBox="0 0 1120 620" fill="none" role="img" aria-labelledby="title description">
   <title id="title">屏幕记录 · DSH Screen</title>
-  <desc id="description">功能示意，非真实界面。定时采样屏幕片段，由模型整理为带截图依据的活动时间线。</desc>
+  <desc id="description">插画：屏幕中的电影与餐厅浏览片段成为可回看、可由 AI 在对话中查询的记忆。</desc>
   <defs>
     <linearGradient id="paper" x1="0" y1="0" x2="1120" y2="620" gradientUnits="userSpaceOnUse">
       <stop stop-color="#F7F9FC"/>
@@ -17,8 +17,8 @@
       <text x="56" y="57">DSH SCREEN</text>
       <text x="1064" y="57" text-anchor="end" font-size="10" letter-spacing="1.6">BUILT FOR DEEPSEEK HARNESS</text>
     </g>
-    <text x="56" y="122" fill="#101827" font-size="40" font-weight="650" letter-spacing="-1">留住过程，回看事情。</text>
-    <text x="58" y="157" fill="#68768C" font-size="16">从零散画面，到有上下文的活动时间线。</text>
+    <text x="56" y="122" fill="#101827" font-size="40" font-weight="650" letter-spacing="-1">屏幕里的经历，对话里的记忆。</text>
+    <text x="58" y="157" fill="#68768C" font-size="16">电影、文章、餐厅、聊天，让 AI 帮你想起。</text>
     <g transform="translate(56 206)">
       <text y="0" fill="#63738C" font-size="11" font-weight="600" letter-spacing="1.8">01 / CAPTURE</text>
       <text y="32" fill="#162133" font-size="20" font-weight="600">屏幕片段</text>
@@ -45,20 +45,20 @@
       <path d="M126 15L133 20L126 25" stroke="#7899DE" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
       <rect x="25" y="-9" width="84" height="58" rx="14" fill="#F7F9FD" stroke="#D6E1F4"/>
       <path d="M67 4L71 16L83 20L71 24L67 36L63 24L51 20L63 16Z" fill="#4477EF"/>
-      <text x="67" y="82" text-anchor="middle" fill="#687B9E" font-size="12">模型整理</text>
+      <text x="67" y="82" text-anchor="middle" fill="#687B9E" font-size="12">形成记忆</text>
     </g>
     <g transform="translate(520 206)">
-      <text y="0" fill="#63738C" font-size="11" font-weight="600" letter-spacing="1.8">02 / RECALL</text>
-      <text y="32" fill="#162133" font-size="20" font-weight="600">活动时间线</text>
+      <text y="0" fill="#63738C" font-size="11" font-weight="600" letter-spacing="1.8">02 / MEMORY</text>
+      <text y="32" fill="#162133" font-size="20" font-weight="600">可调用的记忆</text>
       <rect x="0" y="54" width="544" height="268" rx="16" fill="white" stroke="#D8E0ED"/>
       <text x="24" y="88" fill="#243147" font-size="13" font-weight="600">今天</text>
-      <text x="520" y="88" text-anchor="end" fill="#8390A4" font-size="11">活动示例</text>
+      <text x="520" y="88" text-anchor="end" fill="#8390A4" font-size="11">在对话中查询</text>
       <path d="M1 106H543" stroke="#EDF0F5"/>
       <path d="M35 139V268" stroke="#DCE5F6" stroke-width="1.5"/>
       <circle cx="35" cy="138" r="4" fill="#4477EF"/>
       <text x="55" y="142" fill="#8A97AB" font-size="11">14:20 – 14:45</text>
-      <text x="55" y="169" fill="#19263B" font-size="16" font-weight="600">完善项目的设置界面</text>
-      <text x="55" y="194" fill="#748298" font-size="12">调整布局、预览交互，完成界面回归。</text>
+      <text x="55" y="169" fill="#19263B" font-size="16" font-weight="600">观看一部电影</text>
+      <text x="55" y="194" fill="#748298" font-size="12">影片名称、播放片段与相关画面。</text>
       <rect x="55" y="207" width="66" height="21" rx="6" fill="#F0F4FA"/>
       <text x="88" y="222" text-anchor="middle" fill="#687C9B" font-size="10">3 张依据</text>
       <rect x="430" y="130" width="90" height="66" rx="7" fill="#F4F6FA"/>
@@ -69,10 +69,10 @@
       <path d="M55 244H520" stroke="#EEF1F5"/>
       <circle cx="35" cy="267" r="4" fill="#A3B9E8"/>
       <text x="55" y="271" fill="#8A97AB" font-size="11">13:30 – 14:10</text>
-      <text x="55" y="297" fill="#19263B" font-size="16" font-weight="600">阅读资料，整理实现思路</text>
+      <text x="55" y="297" fill="#19263B" font-size="16" font-weight="600">挑选周末想去的餐厅</text>
     </g>
     <path d="M56 556H1064" stroke="#DCE4F0"/>
-    <text x="56" y="586" fill="#6A7B96" font-size="11" letter-spacing="1">SAMPLE → UNDERSTAND → RECALL</text>
-    <text x="1064" y="586" text-anchor="end" fill="#8A97AC" font-size="11">功能示意 · 非真实界面与记录</text>
+    <text x="56" y="586" fill="#6A7B96" font-size="11" letter-spacing="1">REMEMBER → RECALL → CONTINUE</text>
+    <text x="1064" y="586" text-anchor="end" fill="#8A97AC" font-size="11">屏幕里不只有任务，也有生活</text>
   </g>
 </svg>

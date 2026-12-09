@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="620" viewBox="0 0 1120 620" fill="none" role="img" aria-labelledby="title description">
+  <title id="title">DSH Screen</title>
+  <desc id="description">Illustration: films and restaurant browsing become memories that you and your AI can recall in conversation.</desc>
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="1120" y2="620" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F7F9FC"/>
+      <stop offset="1" stop-color="#EDF2FA"/>
+    </linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#7186A6" opacity=".11"/>
+    </pattern>
+  </defs>
+  <rect x=".5" y=".5" width="1119" height="619" rx="24" fill="url(#paper)" stroke="#E3E8F0"/>
+  <rect x="1" y="1" width="1118" height="618" rx="24" fill="url(#dots)"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <g fill="#5F708B" font-size="12" font-weight="600" letter-spacing="2">
+      <text x="56" y="57">DSH SCREEN</text>
+      <text x="1064" y="57" text-anchor="end" font-size="10" letter-spacing="1.6">BUILT FOR DEEPSEEK HARNESS</text>
+    </g>
+    <text x="56" y="122" fill="#101827" font-size="40" font-weight="650" letter-spacing="-1">A memory of your screen.</text>
+    <text x="58" y="157" fill="#68768C" font-size="16">Context for your AI. For the life happening on your screen.</text>
+    <g transform="translate(56 206)">
+      <text y="0" fill="#63738C" font-size="11" font-weight="600" letter-spacing="1.8">01 / CAPTURE</text>
+      <text y="32" fill="#162133" font-size="20" font-weight="600">Screen moments</text>
+      <g transform="translate(0 58)">
+        <rect x="20" y="0" width="222" height="153" rx="12" fill="#E8EFFB" stroke="#D0DDF3" transform="rotate(5 131 76)"/>
+        <rect x="6" y="8" width="222" height="153" rx="12" fill="#F9FBFF" stroke="#CED9E9" transform="rotate(-4 117 84)"/>
+        <rect x="0" y="17" width="222" height="153" rx="12" fill="white" stroke="#CBD6E5"/>
+        <path d="M1 45H221" stroke="#E6EBF2"/>
+        <circle cx="16" cy="31" r="3" fill="#C9D3E1"/>
+        <circle cx="27" cy="31" r="3" fill="#C9D3E1"/>
+        <circle cx="38" cy="31" r="3" fill="#C9D3E1"/>
+        <rect x="14" y="60" width="45" height="94" rx="4" fill="#F0F3F8"/>
+        <rect x="72" y="64" width="89" height="6" rx="3" fill="#7185A4"/>
+        <rect x="72" y="82" width="125" height="5" rx="2.5" fill="#D5DFED"/>
+        <rect x="83" y="96" width="100" height="5" rx="2.5" fill="#A0BBF2"/>
+        <rect x="83" y="110" width="113" height="5" rx="2.5" fill="#D5DFED"/>
+        <rect x="72" y="124" width="80" height="5" rx="2.5" fill="#D5DFED"/>
+        <rect x="72" y="141" width="44" height="12" rx="4" fill="#E8EFFD"/>
+      </g>
+      <text y="278" fill="#6C7A90" font-size="13">Sampled at your pace</text>
+    </g>
+    <g transform="translate(344 331)">
+      <path d="M0 20H134" stroke="#A8BDEB" stroke-width="1.5" stroke-dasharray="4 5"/>
+      <path d="M126 15L133 20L126 25" stroke="#7899DE" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="25" y="-9" width="84" height="58" rx="14" fill="#F7F9FD" stroke="#D6E1F4"/>
+      <path d="M67 4L71 16L83 20L71 24L67 36L63 24L51 20L63 16Z" fill="#4477EF"/>
+      <text x="67" y="82" text-anchor="middle" fill="#687B9E" font-size="12">Remember</text>
+    </g>
+    <g transform="translate(520 206)">
+      <text y="0" fill="#63738C" font-size="11" font-weight="600" letter-spacing="1.8">02 / MEMORY</text>
+      <text y="32" fill="#162133" font-size="20" font-weight="600">Chat-ready memories</text>
+      <rect x="0" y="54" width="544" height="268" rx="16" fill="white" stroke="#D8E0ED"/>
+      <text x="24" y="88" fill="#243147" font-size="13" font-weight="600">Today</text>
+      <text x="520" y="88" text-anchor="end" fill="#8390A4" font-size="11">Recall in chat</text>
+      <path d="M1 106H543" stroke="#EDF0F5"/>
+      <path d="M35 139V268" stroke="#DCE5F6" stroke-width="1.5"/>
+      <circle cx="35" cy="138" r="4" fill="#4477EF"/>
+      <text x="55" y="142" fill="#8A97AB" font-size="11">14:20 – 14:45</text>
+      <text x="55" y="169" fill="#19263B" font-size="16" font-weight="600">Watching a film</text>
+      <text x="55" y="194" fill="#748298" font-size="12">The title and moments from playback.</text>
+      <rect x="55" y="207" width="66" height="21" rx="6" fill="#F0F4FA"/>
+      <text x="88" y="222" text-anchor="middle" fill="#687C9B" font-size="10">3 images</text>
+      <rect x="430" y="130" width="90" height="66" rx="7" fill="#F4F6FA"/>
+      <rect x="438" y="139" width="19" height="47" rx="3" fill="#DCE4F0"/>
+      <rect x="465" y="140" width="43" height="5" rx="2.5" fill="#9DB2D3"/>
+      <rect x="465" y="153" width="43" height="12" rx="4" fill="#E3EAF5"/>
+      <rect x="465" y="173" width="43" height="12" rx="4" fill="#E3EAF5"/>
+      <path d="M55 244H520" stroke="#EEF1F5"/>
+      <circle cx="35" cy="267" r="4" fill="#A3B9E8"/>
+      <text x="55" y="271" fill="#8A97AB" font-size="11">13:30 – 14:10</text>
+      <text x="55" y="297" fill="#19263B" font-size="16" font-weight="600">Exploring places to eat</text>
+    </g>
+    <path d="M56 556H1064" stroke="#DCE4F0"/>
+    <text x="56" y="586" fill="#6A7B96" font-size="11" letter-spacing="1">REMEMBER → RECALL → CONTINUE</text>
+    <text x="1064" y="586" text-anchor="end" fill="#8A97AC" font-size="11">Your screen holds more than tasks</text>
+  </g>
+</svg>
