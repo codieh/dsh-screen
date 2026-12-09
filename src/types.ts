@@ -45,6 +45,7 @@ export type Presence =
   | { type: 'idle' | 'excluded'; at: number; context: WindowContext; reason?: string }
   | { type: 'ready' | 'waiting' | 'wake'; at: number; reason?: string }
 export interface CaptureController {
+  preparation?: import('./mac-helper.js').HelperStage | null
   setExcludedApps(apps: string[]): Promise<void>; binary(): Promise<string>
   applicationArguments(): string[]
   state: string; sampleIntervalSec?: number

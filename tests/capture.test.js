@@ -108,7 +108,7 @@ test('self-surface exclusion is a presence signal, not a captured image', async 
   const h = native('excluded'); await h.capture.start(); await settle()
   assert.equal(h.frames.length, 0); assert.equal(h.presences.filter((item) => item.type === 'excluded').length, 1)
   h.capture.stop(); await settle()
-  const one = native('excluded'); await assert.rejects(one.capture.once(), /自身页面已排除/); await settle()
+  const one = native('excluded'); await assert.rejects(one.capture.once(), /记录面板自身已排除/); await settle()
   assert.equal(one.errors.length, 0)
 })
 test('a native permission failure rejects startup visibly', async () => {
@@ -120,7 +120,7 @@ test('corrupted stream messages terminate capture rather than silently switching
   h.children[0].send({ type: 'frame', at: 10 }); await settle()
   assert.equal(h.capture.state, 'failed'); assert.equal(h.errors.length, 1)
 })
-test('pausing during compilation cannot spawn an obsolete second native process', async () => {
+test('pausing during helper preparation cannot spawn an obsolete second native process', async () => {
   const h = native(); let release
   const binary = new Promise((resolve) => { release = resolve })
   h.capture.binary = () => binary
@@ -193,7 +193,7 @@ test('a wake rebuild that never becomes ready times out once instead of retrying
 test('a manual one-shot cannot replace the persistent waiting state or cancel wake recovery', async (t) => {
   const timers = clock(); const h = native(['frame', 'excluded', 'frame'], timers); t.after(() => h.capture.stop())
   await h.capture.start(); h.children[0].send(screenEvent('waiting')); h.children[0].send(screenEvent('wake'))
-  await assert.rejects(h.capture.once(), /自身页面已排除/)
+  await assert.rejects(h.capture.once(), /记录面板自身已排除/)
   assert.equal(h.capture.state, 'waiting')
   await timers.advance(1000)
   assert.equal(h.capture.state, 'ready'); assert.equal(h.children.length, 3); assert.equal(h.errors.length, 0)

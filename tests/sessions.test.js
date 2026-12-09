@@ -42,7 +42,7 @@ test('analysis is a real native conversation turn, not a second mirrored model r
   const h = await createHost(); t.after(h.dispose)
   await h.trail.manualCapture(); await h.settle()
   const id = h.state().analysisSessionId; const session = h.conversations.get(id)
-  assert.equal(session.title, '屏幕纪事'); assert.equal(session.cwd, root)
+  assert.equal(session.title, '屏幕记录'); assert.equal(session.cwd, root)
   assert.deepEqual(messages(session).map((event) => event.type), ['user/message', 'assistant/message'])
   assert.ok(messages(session)[0].data.content.some((item) => item.type === 'image'))
   assert.equal(JSON.parse(messages(session)[1].data.content[0].text).activities.length, 1)

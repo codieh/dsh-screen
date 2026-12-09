@@ -311,7 +311,7 @@ export async function createHost({ hold = false, reply, toolScript, corrupt = fa
         once: async () => {
           if (captureError) throw new Error(captureError)
           if (excluded()) throw Object.assign(new Error('当前应用在排除名单中，不进行截图'), { code: 'APP_EXCLUDED' })
-          if (currentContext.title.includes('[dsh-screen-trail]')) throw new Error('纪事自身页面已排除')
+          if (currentContext.title.includes('[dsh-screen-trail]')) throw new Error('记录面板自身已排除')
           return makeFrame(screenValue, currentContext, now)
         },
         emit: () => { if (source.state === 'ready') emit() },

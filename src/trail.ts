@@ -277,7 +277,7 @@ export class ScreenTrail {
       || !Number.isSafeInteger(this.analysisRetry.attempt) || this.analysisRetry.attempt < 1 || !Number.isFinite(this.analysisRetry.at))) throw new Error('invalid analysis retry state')
     for (const id of this.imageIds()) await this.io.access(path.join(this.shots, `${id}.jpg`))
     // 独立目录对应宿主原生分组，不把共用的 profile 目录当作插件专属工作区。
-    this.analysisWorkspace = await this.ctx.workspaceRegistry.create(this.root, '屏幕纪事')
+    this.analysisWorkspace = await this.ctx.workspaceRegistry.create(this.root, '屏幕记录')
     this.log('session.group_ready', { id: this.analysisWorkspace.id, path: this.analysisWorkspace.path, title: this.analysisWorkspace.title })
     this.eventToolDisposers = registerEventTools(this)
     this.loaded = true; this.log('history.loaded', { observations: this.records.length, activities: this.store.eventCount(), storage: 'sqlite' }); return true
@@ -560,7 +560,7 @@ export class ScreenTrail {
     if (this.disposed || (!this.running && !manual)) return Promise.resolve({ cancelled: true })
     if (frame.context.title?.includes(SURFACE_MARKER)) {
       this.presence({ type: 'excluded', at: frame.at, context: frame.context })
-      if (manual) return Promise.reject(new Error('纪事自身页面已排除，请切换到其他窗口后再采集'))
+      if (manual) return Promise.reject(new Error('记录面板自身已排除，请切换到其他窗口后再采集'))
       return Promise.resolve({ excluded: true })
     }
     if (this.unfinishedCount() >= this.pendingCapacity()) {
@@ -837,7 +837,7 @@ export class ScreenTrail {
     const presets = this.ctx.agentPresets
     let presetId
     let agent = this.analysisSessionId && this.ctx.agents.get(this.analysisSessionId)
-    if (agent?.status === 'running') throw new Error('屏幕纪事会话正在处理其他消息，请稍后重试分析')
+    if (agent?.status === 'running') throw new Error('屏幕记录会话正在处理其他消息，请稍后重试分析')
     if (this.analysisSessionId) {
       const { header } = await this.ctx.sessionPersistence.stat(this.analysisSessionId)
       if (signal.aborted) throw cancellation(signal)
@@ -871,7 +871,7 @@ export class ScreenTrail {
         if (signal.aborted || this.disposed) throw cancellation(signal)
         const context = this.analysisContext(created, preset.id)
         this.log('session.preset_mounted', { sessionId: created.id, ...context })
-        if (!previousId) this.ctx.sessionTitle.rename(created.session, '屏幕纪事')
+        if (!previousId) this.ctx.sessionTitle.rename(created.session, '屏幕记录')
       }
       const handle = previousId
         ? await this.ctx.agents.resume({ resumeSessionId: previousId, agentOptions: options, signal, setup })
@@ -887,7 +887,7 @@ export class ScreenTrail {
       this.log(previousId ? 'session.resumed' : 'session.created', { id: agent.id })
     }
     if (signal.aborted) throw cancellation(signal)
-    if (agent.status !== 'idle') throw new Error('屏幕纪事会话尚未空闲，不能提交分析')
+    if (agent.status !== 'idle') throw new Error('屏幕记录会话尚未空闲，不能提交分析')
     this.analysisContext(agent, presetId)
     await this.analysisWorkspace.attachSession(agent.id)
     if (signal.aborted) throw cancellation(signal)
@@ -903,8 +903,8 @@ export class ScreenTrail {
     const compaction = presets.serviceFor(agent, 'compaction')
     const context = { agentPreset, compactionAvailable: typeof compaction?.compactIfNeeded === 'function', compactionAuto: compaction?.config?.auto ?? null }
     const reject = (code, message) => { throw Object.assign(new Error(message), { code, analysisContext: context }) }
-    if (!agentPreset) reject('ANALYSIS_PRESET_MISSING', '屏幕纪事会话没有挂载 Harness 运行预设')
-    if (expectedPreset !== undefined && agentPreset !== expectedPreset) reject('ANALYSIS_PRESET_MISMATCH', '屏幕纪事会话的运行预设与保存的选择不一致')
+    if (!agentPreset) reject('ANALYSIS_PRESET_MISSING', '屏幕记录会话没有挂载 Harness 运行预设')
+    if (expectedPreset !== undefined && agentPreset !== expectedPreset) reject('ANALYSIS_PRESET_MISMATCH', '屏幕记录会话的运行预设与保存的选择不一致')
     if (!context.compactionAvailable) reject('ANALYSIS_COMPACTION_MISSING', `Harness 预设 ${agentPreset} 未提供上下文压缩，已停止提交分析`)
     if (context.compactionAuto === false) reject('ANALYSIS_COMPACTION_DISABLED', `Harness 预设 ${agentPreset} 已关闭自动压缩，已停止提交分析`)
     return context
@@ -1124,7 +1124,7 @@ export class ScreenTrail {
         analysis: this.analysisRetry ? { attempt: this.analysisRetry.attempt, retryAt: this.analysisRetry.at } : null },
       unfinishedCount: this.unfinishedCount(), pendingCapacity: this.pendingCapacity(), captureResumeAt: this.resumeThreshold(), analysisEnabled: this.analysisEnabled, sampling: Boolean(this.sampleTask),
       analyzing: Boolean(this.analysisTask), busy: Boolean(this.sampleTask || this.analysisTask), queueLength: this.records.filter((item) => item.analysisStatus === 'pending').length,
-      captureQueueLength: this.captureQueue.length, captureSource: this.captureSource.state, sampleIntervalSec: this.settings.sampleIntervalSec, captureFps: 1 / this.settings.sampleIntervalSec, analysisWindowSec: this.settings.analysisWindowSec,
+      captureQueueLength: this.captureQueue.length, captureSource: this.captureSource.state, capturePreparation: this.captureSource.preparation || null, sampleIntervalSec: this.settings.sampleIntervalSec, captureFps: 1 / this.settings.sampleIntervalSec, analysisWindowSec: this.settings.analysisWindowSec,
       imageCount: this.store?.imageCount() ?? 0, activityCount: this.store?.eventCount() ?? 0, retention: this.settings.retention, analysisMaxTokens: this.settings.analysisMaxTokens,
       excludedApps: this.settings.excludedApps, modelSettings: this.modelSettings(), hostModel: this.ctx.agentDefaultModel.currentSelection(),
       ...this.status, observations: this.records }

@@ -1,4 +1,4 @@
-# 编译缓存由用户机器现场生成，不能随原生源码进入安装包。
+# 程序由 Release 自动下载；本地开发编译产物和缓存不能进入插件安装包。
 capture-*
 !capture-windows.cs
 !capture-windows.ps1

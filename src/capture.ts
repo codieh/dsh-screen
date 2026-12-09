@@ -1,9 +1,8 @@
 import { spawn } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 import { createHash } from 'node:crypto'
-import { promises as fs } from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { prepareMacHelper } from './mac-helper.js'
+import type { HelperStage } from './mac-helper.js'
 import type { ChildProcess } from 'node:child_process'
 import type { CaptureFrame, CaptureOptions } from './types.js'
 
@@ -147,7 +146,7 @@ export abstract class NativeCapture {
               if (single && message.type === 'excluded') {
                 cleanup(); settled = true
                 const appExcluded = message.reason === 'app-list'
-                reject(Object.assign(new Error(appExcluded ? '当前应用在排除名单中，不进行截图' : '纪事自身页面已排除，请切换到其他窗口后再采集'), { code: appExcluded ? 'APP_EXCLUDED' : 'SELF_SURFACE' }))
+                reject(Object.assign(new Error(appExcluded ? '当前应用在排除名单中，不进行截图' : '记录面板自身已排除，请切换到其他窗口后再采集'), { code: appExcluded ? 'APP_EXCLUDED' : 'SELF_SURFACE' }))
                 child.kill()
               } else {
                 if (ready) confirmStream()
@@ -237,39 +236,24 @@ export abstract class NativeCapture {
   }
 }
 
-/** macOS 后端只负责辅助程序构建与参数；流协议和取消机制由公共控制器处理。 */
+/** macOS 后端只准备固定版本的预编译程序；不在用户机器调用 Swift 编译器。 */
 export class MacCapture extends NativeCapture {
   declare preparing: Promise<string> | null
+  preparation: HelperStage | null = null
   protected arguments(single: boolean): string[] {
     return [`--dimension=${this.maxDimension}`, `--sample-interval-sec=${this.sampleIntervalSec}`,
       ...this.excludedApps.map((id) => `--exclude-app=${id}`),
       ...(!single && this.recovering ? ['--no-permission-prompt'] : []), ...(single ? ['--once'] : [])]
   }
   async binary(): Promise<string> {
-    if (!this.preparing) this.preparing = (async () => {
-      const source = fileURLToPath(new URL('../native/capture.swift', import.meta.url))
-      const hash = createHash('sha256').update(await fs.readFile(source)).digest('hex').slice(0, 16)
-      const directory = path.join(this.root, 'native')
-      await fs.mkdir(directory, { recursive: true, mode: 0o700 })
-      const binary = path.join(directory, `capture-${hash}`)
-      try { await fs.access(binary); return binary } catch (error) { if (error.code !== 'ENOENT') throw error }
-      this.log('capture.compiling', { source })
-      await new Promise<void>((resolve, reject) => {
-        const child = this.spawn('/usr/bin/xcrun', ['swiftc', '-swift-version', '5', '-O', '-module-cache-path',
-          path.join(directory, 'module-cache'), source, '-o', binary], { stdio: ['ignore', 'ignore', 'pipe'] })
-        let detail = ''
-        const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('capture helper compilation timed out')) }, 120000)
-        child.stderr.on('data', (data) => { detail = `${detail}${data}`.slice(-16000) })
-        child.once('error', (error) => { clearTimeout(timer); reject(error) })
-        child.once('close', (code) => {
-          clearTimeout(timer)
-          if (detail.trim()) this.log('capture.compiler_output', { detail: detail.trim() })
-          code === 0 ? resolve() : reject(new Error(`capture helper compile failed (${code}): ${detail}`))
-        })
-      })
-      this.log('capture.compiled', { binary })
-      return binary
-    })().catch((error) => { this.preparing = null; this.state = 'failed'; throw error })
+    if (!this.preparing) {
+      const task = prepareMacHelper({ root: this.root, log: this.log,
+        onStage: (stage) => { this.preparation = stage } }).catch((error) => {
+        if (this.state === 'starting') this.state = 'failed'
+        throw error
+      }).finally(() => { if (this.preparing === task) this.preparing = null })
+      this.preparing = task
+    }
     return this.preparing
   }
 }
