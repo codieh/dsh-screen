@@ -44,7 +44,7 @@ jobs:
       - run: npm pack --ignore-scripts --pack-destination $env:RUNNER_TEMP
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: screen-trail-windows-package
+          name: dsh-screen-windows-package
           path: ${{ runner.temp }}/*.tgz
           if-no-files-found: error
           retention-days: 14
@@ -87,19 +87,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Compile native capture helper
-        run: >-
-          xcrun swiftc -swift-version 5 -O
-          -module-cache-path "$RUNNER_TEMP/swift-module-cache"
-          native/capture.swift -o "$RUNNER_TEMP/screen-trail-capture"
-
-      # 只走内置自测分支，不录屏、不改变屏幕状态，也不请求录屏授权。
-      - name: Run native self-tests
-        run: |
-          "$RUNNER_TEMP/screen-trail-capture" --self-test
-          "$RUNNER_TEMP/screen-trail-capture" --self-test-screen-events
-          "$RUNNER_TEMP/screen-trail-capture" --self-test-screen-check
-          "$RUNNER_TEMP/screen-trail-capture" --self-test-exclusions
+      # 与 Release 使用同一构建、临时签名、动态库检查和无录屏自测路径。
+      - name: Build and validate native capture helper
+        run: node scripts/build-macos-helper.mjs "$RUNNER_TEMP/helper"
 
       - name: Create installable package
         run: |
@@ -109,7 +99,7 @@ jobs:
       - name: Upload plugin package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: screen-trail-package
+          name: dsh-screen-package
           path: dist/*.tgz
           if-no-files-found: error
           retention-days: 14

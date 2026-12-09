@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Screen trail",
-    "description": "Observes the primary display through a native macOS stream at up to 2 fps. Every 5 minutes, up to 20 representative images create one or more concrete goal-level activities, update continuing goals or merge their previously split phases. Low-value images are discarded. Excludes the recorder surface while retaining ordinary chat. Includes expandable evidence and queue diagnostics. No OCR, accessibility-body extraction, DOM parsing or all-day video. Requires a local Swift compiler and Screen Recording, not Accessibility or Input Monitoring. Data lives under ~/.dsh/screen-trail; existing history is retained.",
+    "title": "DSH Screen",
+    "description": "Desktop activity recording for DeepSeek Harness on macOS and Windows. Samples the primary display at a configurable interval, every 5 seconds by default. Every 5 minutes, up to 20 representative images let the model create, continue or merge activities and ignore low-value fragments. Includes daily browsing, screenshot evidence, app exclusions and native analysis conversations. Data is stored locally; selected images and app/window metadata are sent to the configured model service. No audio, all-day video, OCR, keystroke or clipboard monitoring. macOS automatically downloads and verifies a precompiled capture helper; no Swift compiler is needed, but Screen Recording permission is required; Windows uses system PowerShell and .NET Framework.",
     "detail": "docs/DETAIL.md"
   }
 }

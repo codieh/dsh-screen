@@ -85,7 +85,7 @@ test('native window drag stays in top clearance and title without covering setti
   const title = regions.find((node) => node.props.className === 'st-titleblock')
   assert.equal(band.props['aria-hidden'], true)
   assert.equal(band.children.length, 0)
-  assert.ok(text(title).includes('屏幕纪事'))
+  assert.ok(text(title).includes('屏幕记录'))
   for (const region of regions) {
     assert.ok(!allNodes(region).some((node) => ['button', 'input', 'select', 'textarea', 'details', 'label'].includes(node.type)))
     assert.ok(!allNodes(region).some((node) => ['ModelSettings', 'ExclusionSettings'].includes(node.type?.name)))
@@ -101,6 +101,13 @@ test('native window drag stays in top clearance and title without covering setti
   const tree = renderPanel({ ready: true, records: [], observations: [] }, environment)
   const preview = environment.renderComponent(allNodes(tree).find((node) => node.type?.name === 'ScreenshotPreview'))
   assert.equal(preview.props['data-window-drag-exclude'], true)
+})
+
+test('native helper preparation is visible while recording and disappears when paused', () => {
+  const state = { ready: true, running: true, captureSource: 'starting', capturePreparation: 'downloading', records: [], observations: [] }
+  assert.ok(text(renderPanel(state)).includes('正在下载采集程序'))
+  assert.ok(text(renderPanel({ ...state, capturePreparation: 'verifying' })).includes('正在准备采集程序'))
+  assert.ok(!text(renderPanel({ ...state, running: false })).includes('正在下载采集程序'))
 })
 
 test('visual styling inherits host typography and theme without a separate journal brand', () => {
@@ -255,7 +262,7 @@ test('exclusions expose searchable selection, explicit save and foreground-only 
   assert.ok(!allNodes(form).some((node) => node.type === 'select'))
   assert.equal(allNodes(form).find((node) => node.type === 'button' && text(node) === '保存更改').props.disabled, true)
   assert.ok(text(tree).includes('已跳过前台应用: Private'))
-  assert.ok(!text(tree).includes('纪事自身页面已排除。请切换'))
+  assert.ok(!text(tree).includes('记录面板自身已排除。请切换'))
 })
 
 function exclusionHarness({ ids = ['test.private'], apps = [], act = async () => null } = {}) {
@@ -474,7 +481,7 @@ test('only a visible recorder surface marks the native window title and restores
 
 test('empty activity list exposes pending evidence and analysis while clear stays in settings', () => {
   const tree = renderPanel({ ready: true, records: [], selfExcluded: true, running: true, observations: [{ id: 'pending-one', at: Date.now(), analysisStatus: 'pending' }] })
-  for (const expected of ['当天暂无记录', '采集证据 (1)', '纪事自身页面已排除']) assert.ok(text(tree).includes(expected), expected)
+  for (const expected of ['当天暂无记录', '采集证据 (1)', '记录面板自身已排除']) assert.ok(text(tree).includes(expected), expected)
   assert.ok(!allNodes(tree).some((node) => node.type === 'button' && text(node) === '清空'))
   const analyse = allNodes(tree).find((node) => node.type === 'button' && text(node).trim() === '立即分析')
   assert.equal(analyse.props.disabled, false)

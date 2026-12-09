@@ -22,8 +22,8 @@ window.__ModuleLoader__.load({
     const SURFACE_MARKER = '[dsh-screen-trail]'
 
     const EN = {
-      panel: 'Screen trail',
-      title: 'Screen trail',
+      panel: 'DSH Screen',
+      title: 'DSH Screen',
       advanced: 'Advanced',
       previousImage: 'Previous screenshot', nextImage: 'Next screenshot', previewHint: 'Use arrow keys to browse · Esc to close',
       imageUnavailable: 'Screenshot could not be loaded.',
@@ -107,6 +107,7 @@ window.__ModuleLoader__.load({
       eventReady: 'Listening',
       eventStopped: 'Stopped',
       eventStarting: 'Starting',
+      helperDownloading: 'Downloading capture helper…', helperPreparing: 'Preparing capture helper…',
       eventFailed: 'Failed',
       screenWaiting: 'Waiting for the screen to wake',
       eventDisabled: 'Polling only',
@@ -144,8 +145,8 @@ window.__ModuleLoader__.load({
     }
 
     const ZH = {
-      panel: '屏幕纪事',
-      title: '屏幕纪事',
+      panel: '屏幕记录',
+      title: '屏幕记录',
       advanced: '高级',
       previousImage: '上一张截图', nextImage: '下一张截图', previewHint: '方向键切换 · Esc 关闭',
       imageUnavailable: '截图加载失败。',
@@ -157,7 +158,7 @@ window.__ModuleLoader__.load({
       modelSaved: '模型设置已保存 · 下一批生效',
       modelDraft: '模型有未保存的更改',
       manageApps: '管理', collapseApps: '收起', allApps: '全部', filterApps: '筛选应用', notRunning: '未运行',
-      intro: '按自定义间隔采样主屏，默认每 5 秒一次；每 5 分钟选最多 20 张图整理为事件，无价值画面直接舍弃。纪事自身页面不采集。',
+      intro: '按自定义间隔采样主屏，默认每 5 秒一次；每 5 分钟选最多 20 张图整理为事件，无价值画面直接舍弃。记录面板自身不采集。',
       start: '开始记录',
       stop: '暂停',
       capture: '立即分析',
@@ -184,13 +185,13 @@ window.__ModuleLoader__.load({
       unsupportedEffort: '此模型不支持该档位',
       saveModelFailed: '模型设置未保存，请检查错误后重试。',
       activities: '活动',
-      today: '今天', yesterday: '昨天', journalDates: '纪事日期', chooseDate: '选择日期',
+      today: '今天', yesterday: '昨天', journalDates: '记录日期', chooseDate: '选择日期',
       previousDay: '前一天', nextDay: '后一天', dayEmpty: '当天暂无记录',
       dayEmptyBody: '可以切换日期查看其他记录。', loadingEvents: '正在读取记录…', loadMore: '加载更多',
       eventsChanged: '分页读取期间记录发生变化，请重试。',
       evidence: '截图依据',
       observations: '采集证据',
-      selfExcluded: '纪事自身页面已排除。请切换到其他应用或正常聊天页面，后台会继续采集。',
+      selfExcluded: '记录面板自身已排除。请切换到其他应用或正常聊天页面，后台会继续采集。',
       excludedApps: '应用采集排除', removeApp: '移除',
       excludedList: '已排除', availableApps: '正在运行的应用', searchApps: '搜索应用名称或标识',
       noExcludedApps: '尚未排除任何应用', noExcludedHint: '从应用列表勾选，将不再采集其前台画面。',
@@ -229,6 +230,7 @@ window.__ModuleLoader__.load({
       eventReady: '监听中',
       eventStopped: '已停止',
       eventStarting: '启动中',
+      helperDownloading: '正在下载采集程序…', helperPreparing: '正在准备采集程序…',
       eventFailed: '失败',
       screenWaiting: '等待屏幕恢复',
       eventDisabled: '仅轮询',
@@ -1046,7 +1048,7 @@ window.__ModuleLoader__.load({
           const next = active ? `${title} ${SURFACE_MARKER}` : title
           if (document.title !== next) document.title = next
         }
-        // 标记只属于可见的纪事页面；宿主切换到聊天后移除，不能屏蔽整个应用。
+        // 标记只属于可见的记录面板；宿主切换到聊天后移除，不能屏蔽整个应用。
         const titles = new MutationObserver(() => { if (visible && !document.title.includes(SURFACE_MARKER)) mark(true) })
         titles.observe(document.head, { childList: true, subtree: true, characterData: true })
         const visibility = new IntersectionObserver(([entry]) => mark(entry.isIntersecting))
@@ -1191,7 +1193,7 @@ window.__ModuleLoader__.load({
         if (!hasData && confirming) setConfirming(false)
       }, [hasData, confirming])
 
-      const statusText = `${state && state.capturePaused ? t('draining') : screenWaiting ? t('screenWaiting') : state && state.captureSource === 'starting' ? t('eventStarting') : running ? t('recording') : started ? t('paused') : t('idle')}${analyzing ? ` · ${t('working')}` : ''}`
+      const statusText = `${running && state?.capturePreparation ? t(state.capturePreparation === 'downloading' ? 'helperDownloading' : 'helperPreparing') : state && state.capturePaused ? t('draining') : screenWaiting ? t('screenWaiting') : state && state.captureSource === 'starting' ? t('eventStarting') : running ? t('recording') : started ? t('paused') : t('idle')}${analyzing ? ` · ${t('working')}` : ''}`
       const chooseDay = (day) => {
         if (!day || day === selectedDate || day > today) return
         setSelectedDate(day); setPageCount(1); setEventError(null)

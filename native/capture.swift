@@ -340,7 +340,7 @@ if CommandLine.arguments.contains("--self-test-screen-events") {
             capture.screenCheck?.cancel()
         }
         exit(0)
-    } else { fail("Screen Trail requires macOS 12.3 or later") }
+    } else { fail("DSH Screen requires macOS 12.3 or later") }
 }
 
 // 注入屏幕状态并运行真实的两秒检查定时器，不改变显示器电源，也不启动录屏。
@@ -367,7 +367,7 @@ if CommandLine.arguments.contains("--self-test-screen-check") {
         }
         send(["type": "self-test-screen-check", "ok": true, "intervalSec": 2])
         exit(0)
-    } else { fail("Screen Trail requires macOS 12.3 or later") }
+    } else { fail("DSH Screen requires macOS 12.3 or later") }
 }
 
 let argument = CommandLine.arguments.first(where: { $0.hasPrefix("--dimension=") })?.split(separator: "=").last
@@ -375,7 +375,7 @@ let dimension = argument.flatMap { Int($0) } ?? 1600
 guard (480...4096).contains(dimension) else { fail("Invalid capture dimension") }
 // 自动恢复只检查权限，不反复弹出系统授权；用户主动开始时仍可请求授权。
 let canRequestPermission = !CommandLine.arguments.contains("--no-permission-prompt")
-guard CGPreflightScreenCaptureAccess() || (canRequestPermission && CGRequestScreenCaptureAccess()) else { fail("Screen Recording permission is required for DeepSeek Harness or the Screen Trail helper. Enable it in System Settings, then restart recording.") }
+guard CGPreflightScreenCaptureAccess() || (canRequestPermission && CGRequestScreenCaptureAccess()) else { fail("Screen Recording permission is required for DeepSeek Harness or the DSH Screen helper. Enable it in System Settings, then restart recording.") }
 if #available(macOS 12.3, *) {
     let capture = Capture(dimension: dimension)
     capture.watchExclusionUpdates()
@@ -385,4 +385,4 @@ if #available(macOS 12.3, *) {
         catch { fail("ScreenCaptureKit start failed: \(error.localizedDescription)", error: error) }
     }
     withExtendedLifetime(capture) { RunLoop.main.run() }
-} else { fail("Screen Trail requires macOS 12.3 or later") }
+} else { fail("DSH Screen requires macOS 12.3 or later") }

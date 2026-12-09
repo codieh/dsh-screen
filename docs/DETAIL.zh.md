@@ -1,4 +1,4 @@
-![屏幕纪事把多张画面整理成活动时间线](preview.svg)
+![屏幕记录把多张画面整理成活动时间线](preview.svg)
 
 ## 界面与设置
 
@@ -36,7 +36,7 @@ A→B→A 是否属于同一任务由模型决定，通过业务工具更新事�
 
 分析成功后移除模型未采用的候选，回收无引用的本地截图；失败批次保留证据供手动重试。模型可采用部分图片，也可通过空变更确认本批无需记录。无效事件引用、缺少标题/摘要或无效合并/封面协议会明确报错。
 
-主列表展示事件，详情展开阶段和截图依据。模型为事件选择有意义的主画面作为封面；若新增证据只是辅助步骤，可保留原封面。下方“采集证据”展示待分析、失败及实际归入事件的原始观察。点击“立即分析”可提前处理现有候选，不截取纪事页面。
+主列表展示事件，详情展开阶段和截图依据。模型为事件选择有意义的主画面作为封面；若新增证据只是辅助步骤，可保留原封面。下方“采集证据”展示待分析、失败及实际归入事件的原始观察。点击“立即分析”可提前处理现有候选，不截取记录面板。
 
 ## 应用采集排除
 
@@ -46,13 +46,13 @@ A→B→A 是否属于同一任务由模型决定，通过业务工具更新事�
 
 ## 排除自身回放
 
-可见纪事面板给窗口标题加入 `[dsh-screen-trail]` 标记，隐藏或离开面板时移除。辅助程序在图片编码、落盘和模型请求前检查前台窗口标记并排除。普通 Harness 聊天页面不因应用名称相同而被排除。
+可见记录面板给窗口标题加入 `[dsh-screen-trail]` 标记，隐藏或离开面板时移除。辅助程序在图片编码、落盘和模型请求前检查前台窗口标记并排除。普通 Harness 聊天页面不因应用名称相同而被排除。
 
-开始记录后请切换到其他窗口。停留在纪事页面时面板显示排除提示，后台流保持运行，等待真实工作画面。
+开始记录后请切换到其他窗口。停留在记录面板时显示排除提示，后台流保持运行，等待真实工作画面。
 
 ## 在 Harness 会话中查看分析
 
-每次分析通过宿主原生 Agent 会话提交截图和本批上下文，模型回复及工具结果由宿主展示并持久化。事件通过工具调用保存。会话默认位于“屏幕纪事”专属分组。
+每次分析通过宿主原生 Agent 会话提交截图和本批上下文，模型回复及工具结果由宿主展示并持久化。事件通过工具调用保存。会话默认位于“屏幕记录”专属分组。
 
 分组使用宿主原生 Workspace 注册表，对应数据目录 `~/.dsh/screen-trail`。加载时创建或复用分组，新分析会话在该目录创建并归组，保留用户修改后的分组名称。分组登记或挂接失败会明确报错。
 
@@ -86,9 +86,11 @@ Harness 原生 Agent 提供会话历史，自动压缩和图片历史处理遵�
 
 ## 权限与安装
 
-运行环境需要 Node.js 24 或更新版本，以使用内置 `node:sqlite`。macOS 首次使用需要本机 Swift 编译器，辅助程序按源码指纹编译并缓存于 `~/.dsh/screen-trail/native/`。Windows 使用系统 PowerShell 5.1 和 .NET Framework，不需要 Swift。无需单独安装数据库服务、Screenpipe 或 FFmpeg。
+运行环境需要 Node.js 24 或更新版本，以使用内置 `node:sqlite`。macOS 采集程序最低支持 macOS 13，宿主可能有更高系统要求；首次需要程序时自动从固定的 GitHub Release 下载当前架构版本，核对发布清单、Swift 源码指纹、协议、文件大小、SHA-256 和 Mach-O 架构后缓存于 `~/.dsh/screen-trail/native/prebuilt/<version>/<arch>/`。并发准备共享任务，下载有超时和大小限制，验证完成后原子安装；损坏缓存明确报错并移除，下次重试重新下载。新程序不使用旧版现场编译缓存，也不在下载失败后调用 Swift。Windows 继续使用系统 PowerShell 5.1 和 .NET Framework。无需单独安装 Swift、数据库服务、Screenpipe 或 FFmpeg。
 
-启动时由 macOS 请求“屏幕录制”授权，请允许 DeepSeek Harness 或系统列出的辅助程序；按系统要求重新开始记录或重启应用。不要求“辅助功能”和“输入监控”。编译、权限和原生协议失败都会明确显示。
+界面在准备和下载阶段显示对应状态；关键步骤以 `capture.helper_*` 写入日志，包含固定版本、架构、下载地址、校验结果与错误。固定版本不存在会明确显示 HTTP 404，不能改用 latest 或不匹配程序。辅助程序只有 ad-hoc 临时签名，没有 Developer ID 签名或 Apple 公证，首次执行可能被 macOS 拦截。插件不修改 Gatekeeper、隔离标记或录屏权限。具体发布流程见 [macOS 分发说明](MACOS.md)。
+
+启动时由 macOS 请求“屏幕录制”授权，请允许 DeepSeek Harness 或系统列出的辅助程序；按系统要求重新开始记录或重启应用。不要求“辅助功能”和“输入监控”。下载、校验、权限和原生协议失败都会明确显示。
 
 ## 数据与预算
 
@@ -136,18 +138,20 @@ autoStart: false
 
 ## 远程安装
 
-桌面端插件管理器的“添加插件”可直接输入 `https://github.com/codieh/dsh-screen-trail`，无需先 clone。安装器下载仓库，项目的 `prepack` 脚本调用 `npm run build` 生成 `dist/`，再打包安装。若 pnpm 拦截 Git 依赖构建，宿主会显示“需要允许安装脚本”；确认本项目后选择“允许这些脚本并重试”。脚本授权只应授予信任的具体包。
+桌面端插件管理器的“添加插件”可直接输入 `https://github.com/codieh/dsh-screen`，无需先 clone。安装器下载仓库，项目的 `prepack` 脚本调用 `npm run build` 生成 `dist/`，再打包安装。若 pnpm 拦截 Git 依赖构建，宿主会显示“需要允许安装脚本”；确认本项目后选择“允许这些脚本并重试”。脚本授权只应授予信任的具体包。
 
-`dsh web` 使用 `dsh plugin --profile web add github:codieh/dsh-screen-trail`。终端遇到 `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED` 时，按提示在相应 profile 的 `pnpm-workspace.yaml` 中合并具体包的 `allowBuilds` 配置并重试，不关闭全局审批。安装说明与本地开发、预构建 `.tgz` 安装方式见仓库 README。远程安装只准备插件文件，不会自动开始录屏。
+`dsh web` 使用 `dsh plugin --profile web add github:codieh/dsh-screen`。终端遇到 `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED` 时，按提示在相应 profile 的 `pnpm-workspace.yaml` 中合并具体包的 `allowBuilds` 配置并重试，不关闭全局审批。安装说明与本地开发、预构建 `.tgz` 安装方式见仓库 README。远程安装只准备插件文件，不会自动开始录屏。
 
 ## TypeScript 开发
 
-沿用 `codex/typescript-refactor` 分支的 `src/`、`dist/` 和宿主接口分层，补齐 0.7.1 的 SQLite、事件工具、日期 Tab 与自动恢复。`npm ci` 安装构建依赖，`npm run build` 清理并生成 JavaScript、类型声明及源码映射；公开导出名称不变，宿主继续执行 JavaScript。Swift 源码仍位于 `native/`，编译后的采集模块从该目录读取辅助程序源码。
+TypeScript 源码位于 `src/`，宿主执行 `dist/` 中的 JavaScript。`npm ci` 安装构建依赖，`npm run build` 清理并生成 JavaScript、类型声明及源码映射；公开导出名称不变。Swift 源码和固定版本配置仍位于 `native/`，下载器用源码指纹核对 Release。Swift 编译器只用于辅助程序的开发和 CI 构建，不是插件运行依赖。
 
-`npm run typecheck` 检查全部 TS 源码，并对选图、流组装、SQLite 和编译期契约使用严格检查。配置、采集帧、观察、事件、数据库设置、重试批次和前端状态具有明确类型；宿主的开放事件与 JSON 工具输入保留动态边界和原有运行时校验。宿主协调与界面模块沿用原分支的非严格编译设置。测试保留为 JavaScript，执行 `dist/` 的实际构建产物。
+`npm run typecheck` 检查全部 TS 源码，并对选图、流组装、SQLite、采集程序下载器和编译期契约使用严格检查。配置、采集帧、观察、事件、数据库设置、重试批次和前端状态具有明确类型；宿主的开放事件与 JSON 工具输入保留动态边界和原有运行时校验。宿主协调与界面模块沿用原分支的非严格编译设置。测试保留为 JavaScript，执行 `dist/` 的实际构建产物。
 
 `npm test` 和 `npm pack` 会先构建。使用 `npm pack --ignore-scripts` 时应先执行 `npm run build`。安装包只包含编译后的运行模块、类型声明、源码映射和原生资源，不包含开发依赖、测试、数据库或旧安装包。
 
 ## CI
 
 推送、Pull Request 或手动触发时，在 Node.js 24 的 macOS 15 和 Windows 作业安装锁定的构建依赖。macOS 执行完整单元与打包边界检查、Swift 编译和原生无录屏自测；Windows 执行共享协议、选图测试以及 C# 内存合成图像和名单规则自测，不采集桌面。两平台生成可下载的安装包。检查失败会阻止后续步骤；Windows 真实桌面行为仍需实机验证。
+
+原生辅助程序通过独立的 `capture-v<version>` 标签流水线发布；arm64 和 Intel 两个构建全部通过后才公开 Release。普通 CI 不持有发布写权限。详细步骤见 [macOS 分发说明](MACOS.md)。

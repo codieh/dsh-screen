@@ -5,7 +5,7 @@ import { createHost, root } from './harness.js'
 test('the dedicated workspace is registered without recording or creating an empty conversation', async (t) => {
   const h = await createHost(); t.after(h.dispose)
   const workspace = h.workspaces.get(root)
-  assert.equal(workspace.title, '屏幕纪事'); assert.equal(workspace.path, root)
+  assert.equal(workspace.title, '屏幕记录'); assert.equal(workspace.path, root)
   assert.equal(h.createdSessions.length, 0); assert.equal(h.requests.length, 0)
   assert.ok(h.logs.some((line) => line.includes('session.group_ready')))
 })

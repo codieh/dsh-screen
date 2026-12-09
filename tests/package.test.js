@@ -53,11 +53,11 @@ test('npm package contains valid runtime files but no development or local data'
   assert.equal(packed.name, manifest.name)
   assert.equal(packed.version, manifest.version)
 
-  // 除显式入口外，间接导入、宿主补丁和首次启动要编译的 Swift 源码也必须齐全。
+  // 除显式入口外，下载器、版本绑定和用于核对发布指纹的原生源码也必须齐全。
   for (const file of ['package.json', 'dist/index.js', 'dist/index.d.ts', 'dist/client.js', 'dist/trail.js', 'dist/frames.js',
-    'dist/capture.js', 'dist/windows-capture.js', 'dist/platform.js', 'dist/analysis-response.js', 'dist/event-tools.js', 'dist/storage.js',
-    'dist/batches.js', 'native/capture.swift', 'native/capture-windows.cs', 'native/capture-windows.ps1', 'cordis.patch.yml',
-    'locale/en.json', 'locale/zh.json', 'icon.svg', 'docs/DETAIL.md', 'docs/DETAIL.zh.md', 'docs/preview.svg']) {
+    'dist/capture.js', 'dist/mac-helper.js', 'dist/windows-capture.js', 'dist/platform.js', 'dist/analysis-response.js', 'dist/event-tools.js', 'dist/storage.js',
+    'dist/batches.js', 'native/capture.swift', 'native/release.json', 'native/capture-windows.cs', 'native/capture-windows.ps1', 'cordis.patch.yml',
+    'locale/en.json', 'locale/zh.json', 'icon.svg', 'docs/DETAIL.md', 'docs/DETAIL.zh.md', 'docs/MACOS.md', 'docs/preview.svg', 'docs/hero.svg']) {
     assert.ok(files.includes(file), `required runtime file missing from package: ${file}`)
   }
   for (const target of Object.values(manifest.exports)) {
@@ -68,6 +68,17 @@ test('npm package contains valid runtime files but no development or local data'
   assert.ok(files.includes(manifest.dsh.bundle.patch.replace(/^\.\//, '')), 'host patch missing from package')
   assert.ok(files.includes(manifest.types.replace(/^\.\//, '')), 'public type declarations missing from package')
   assert.ok(files.includes('dist/index.js.map'), 'debug source map missing from package')
+
+  // 展示名称与技术标识分离，改名不能改变安装包身份或丢失 README 图片。
+  const chinese = JSON.parse(await readFile(path.join(fixture, 'locale/zh.json'), 'utf8'))
+  const english = JSON.parse(await readFile(path.join(fixture, 'locale/en.json'), 'utf8'))
+  assert.equal(chinese.meta.title, '屏幕记录')
+  assert.equal(english.meta.title, 'DSH Screen')
+  assert.equal(manifest.name, '@local/dsh-screen-trail')
+  const readme = await readFile(path.join(fixture, 'README.md'), 'utf8')
+  assert.ok(readme.includes('https://github.com/codieh/dsh-screen\n'))
+  assert.ok(readme.includes('github:codieh/dsh-screen\n'))
+  assert.ok(!readme.includes('github.com/codieh/dsh-screen-trail'))
 
   // 检查公开声明可被严格模式消费者使用，而不是仅在项目宽松配置下通过。
   const consumer = path.join(fixture, 'consumer.ts')

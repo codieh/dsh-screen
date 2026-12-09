@@ -48,7 +48,7 @@ Manual pause cancels pending recovery. Failed recovery, user-stopped sharing, pe
 
 ## Native Analysis Conversations
 
-Each batch is submitted through a native Harness Agent conversation. Harness streams and persists the input, model replies, tool calls and results. Events are saved through business tools. Conversations belong to a dedicated 屏幕纪事 group. Tool execution follows the host's presets, approvals and security policies.
+Each batch is submitted through a native Harness Agent conversation. Harness streams and persists the input, model replies, tool calls and results. Events are saved through business tools. Conversations belong to a dedicated 屏幕记录 group. Tool execution follows the host's presets, approvals and security policies.
 
 The native Workspace registry creates or reuses the group for `~/.dsh/screen-trail`. New analysis sessions are created there and attached to the group. User-renamed group titles are preserved. Registration or attachment failures produce explicit errors.
 
@@ -72,7 +72,9 @@ Tools, capture and UI share the plugin service and journal.sqlite. Tool executio
 
 ## Permissions
 
-Node.js 24 or newer is required for built-in node:sqlite. The first launch compiles the helper using a local Swift compiler and caches it under `~/.dsh/screen-trail/native/`. Grant Screen Recording to DeepSeek Harness or the helper named by macOS. Accessibility and Input Monitoring are not required. Compilation, permission and native protocol failures are displayed. A database server, Screenpipe and FFmpeg are not dependencies.
+Node.js 24 or newer is required for built-in node:sqlite. The macOS helper targets macOS 13 or newer; Harness may require a newer system. On first use, the plugin downloads the pinned helper release for the current architecture, validates its source fingerprint, protocol, size, SHA-256 and Mach-O header, then atomically caches it under `~/.dsh/screen-trail/native/prebuilt/<version>/<arch>/`. Concurrent requests share preparation. Downloads are bounded and time out; invalid caches fail visibly and are removed for the next retry. No runtime Swift compilation or fallback to old compiled caches occurs. Application enumeration can also trigger preparation. Grant Screen Recording to DeepSeek Harness or the helper named by macOS. Accessibility and Input Monitoring are not required. Downloads, validation, permissions and protocol failures are displayed and logged through `capture.helper_*`. A Swift compiler, database server, Screenpipe and FFmpeg are not runtime dependencies.
+
+The helper is ad-hoc signed, not Developer ID signed or notarized. macOS may block its first execution. The plugin does not remove quarantine attributes, disable Gatekeeper or grant permissions. See [macOS distribution](MACOS.md) for release prerequisites and troubleshooting.
 
 ## Storage and Backpressure
 
@@ -102,18 +104,20 @@ Run `npm test`. Tests use simulated screens and model responses to cover samplin
 
 ## Remote Installation
 
-In desktop Harness, choose Add plugin and enter `https://github.com/codieh/dsh-screen-trail`. No manual clone or TypeScript build is needed. Git installation downloads the repository, installs build dependencies and runs the existing prepack/build scripts to produce dist/. If Harness shows Install scripts need permission, review the package and choose Allow these scripts and retry only if you trust it.
+In desktop Harness, choose Add plugin and enter `https://github.com/codieh/dsh-screen`. No manual clone or TypeScript build is needed. Git installation downloads the repository, installs build dependencies and runs the existing prepack/build scripts to produce dist/. If Harness shows Install scripts need permission, review the package and choose Allow these scripts and retry only if you trust it.
 
-For dsh web, run `dsh plugin --profile web add github:codieh/dsh-screen-trail`. If pnpm reports ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED, merge the exact package key from that error into allowBuilds in the indicated profile's pnpm-workspace.yaml, then retry. Do not disable script approval globally. See README for local development and prebuilt .tgz installation. Installation does not start recording.
+For dsh web, run `dsh plugin --profile web add github:codieh/dsh-screen`. If pnpm reports ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED, merge the exact package key from that error into allowBuilds in the indicated profile's pnpm-workspace.yaml, then retry. Do not disable script approval globally. See README for local development and prebuilt .tgz installation. Installation does not start recording.
 
 ## TypeScript Development
 
-This branch extends the existing src/dist layout with the current SQLite store, event tools, date tabs and automatic recovery. Run npm ci and npm run build before loading a local checkout. Builds emit JavaScript, declarations and source maps; public export names remain unchanged. The capture module resolves the Swift source from the package's native/ directory.
+Run npm ci and npm run build before loading a local checkout. Builds emit JavaScript, declarations and source maps; public export names remain unchanged. The native/ directory contains the source used to verify the pinned release fingerprint and its version configuration. Only native-helper development and CI builds require a Swift compiler.
 
-npm run typecheck checks all sources and strictly checks frame selection, stream assembly, SQLite and compile-time contracts. Domain records, settings, retry batches, capture interfaces and frontend state have explicit types. Host coordination and UI retain the original branch's non-strict compiler settings; open host events and tool JSON remain dynamic runtime-validated boundaries. Tests remain JavaScript and execute the emitted modules.
+npm run typecheck checks all sources and strictly checks frame selection, stream assembly, SQLite, the native-helper downloader and compile-time contracts. Domain records, settings, retry batches, capture interfaces and frontend state have explicit types. Host coordination and UI retain the original branch's non-strict compiler settings; open host events and tool JSON remain dynamic runtime-validated boundaries. Tests remain JavaScript and execute the emitted modules.
 
 npm test and npm pack build automatically. Build first if using npm pack --ignore-scripts. Packages contain emitted modules and native resources, not development dependencies, tests, local databases or previous tarballs.
 
 ## CI
 
 Pushes, pull requests and manual dispatch run Node.js 24 jobs on macOS 15 and Windows. macOS runs the full unit/package suite, Swift compilation and native no-capture self-tests. Windows runs shared protocol/selection tests and the C# synthetic-frame/exclusion self-check, without capturing the desktop. Both jobs produce installable package artifacts; native Windows desktop behavior still needs manual verification.
+
+The separate `capture-v<version>` tag workflow publishes native-helper releases only after both arm64 and Intel builds pass. Ordinary CI remains read-only. See [macOS distribution](MACOS.md).
