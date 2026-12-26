@@ -232,10 +232,11 @@ export async function createHost({ hold = false, reply, toolScript, corrupt = fa
     const session = conversations.get(id)
     if (!session) throw new Error('session not found')
     return session.events.map(({ seq, time, type }) => ({ seq, time, type }))
-  }, inspectSession: async (id, read) => {
+  }, observeSession: async (id, { signal }) => {
+    signal.throwIfAborted()
     const session = conversations.get(id)
     if (!session) throw new Error('session not found')
-    return read(session)
+    return { projections: { values: { agentPreset: ctx.agentPresets.presetForSession(session) } }, [Symbol.dispose]() {} }
   } }
   ctx.sessionTitle = { rename: (session, title) => { session.title = title; session.append('session/title', { title }) } }
   ctx.agents = {
