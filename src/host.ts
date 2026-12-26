@@ -54,7 +54,10 @@ export interface HostContext {
   }
   sessionPersistence: { stat(id: string): Promise<{ header: { cwd?: string } }> }
   sessionQuery: {
-    inspectSession<T>(id: string, read: (session: HostSession) => T, signal: AbortSignal): Promise<T>
+    observeSession?(id: string, options: { signal: AbortSignal }): Promise<Disposable & {
+      readonly projections?: { readonly values: { readonly agentPreset?: string | null } }
+    }>
+    inspectSession?<T>(id: string, read: (session: HostSession) => T, signal: AbortSignal): Promise<T>
     listEvents(id: string): Promise<Array<{ type: string; time: number }>>
   }
   sessions: { flush(session: HostSession): Promise<void> }

@@ -833,6 +833,26 @@ export class ScreenTrail {
     if (result.ignoredObservationIds.length) this.log('activity.ignored', { ids: result.ignoredObservationIds })
     return receipts
   }
+  private async savedPreset(id: string, signal: AbortSignal): Promise<string | null> {
+    const query = this.ctx.sessionQuery
+    if (typeof query.observeSession === 'function') {
+      // 只读取最新预设，随即释放观察句柄，避免长期占用宿主的冷会话缓存。
+      const observation = await query.observeSession(id, { signal })
+      try {
+        signal.throwIfAborted()
+        const preset = observation.projections?.values.agentPreset
+        if (preset === undefined) throw new Error('Harness 会话缺少 agentPreset 投影，无法确认原会话预设')
+        return preset
+      } finally {
+        observation[Symbol.dispose]()
+      }
+    }
+    // 仅旧版宿主使用旧接口；新版读取失败时不得改用过期的会话头。
+    if (typeof query.inspectSession === 'function') {
+      return query.inspectSession(id, (session) => this.ctx.agentPresets.presetForSession(session), signal)
+    }
+    throw new Error('Harness 未提供 observeSession 或 inspectSession，无法读取会话预设')
+  }
   async analysisAgent(options: AgentOptions, signal: AbortSignal): Promise<NativeAgent> {
     const presets = this.ctx.agentPresets
     let presetId
@@ -842,7 +862,7 @@ export class ScreenTrail {
       const { header } = await this.ctx.sessionPersistence.stat(this.analysisSessionId)
       if (signal.aborted) throw cancellation(signal)
       // 读取宿主投影中的最新选择，不能只看可能已被后续选择覆盖的会话头。
-      presetId = await this.ctx.sessionQuery.inspectSession(this.analysisSessionId, (session) => presets.presetForSession(session), signal)
+      presetId = await this.savedPreset(this.analysisSessionId, signal)
       if (signal.aborted) throw cancellation(signal)
       if (presetId !== null && (typeof presetId !== 'string' || !presetId)) throw new Error('invalid saved agent preset')
       // 读取真实消息时间，手动聊天同样延长复用期限；标题、配置等事件不算消息。

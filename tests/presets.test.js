@@ -205,9 +205,37 @@ test('a broken compaction observer cancels analysis and reports the original tra
 test('unreadable preset projection fails rather than choosing a default for existing history', async (t) => {
   const h = await createHost(); t.after(h.dispose)
   await h.trail.manualCapture(); await h.settle(); const id = h.state().analysisSessionId
-  h.ctx.sessionQuery.inspectSession = async () => { throw new Error('preset projection unreadable') }
+  h.ctx.sessionQuery.observeSession = async () => { throw new Error('preset projection unreadable') }
+  h.ctx.sessionQuery.inspectSession = async () => 'standard'
   await h.trail.manualCapture(); await h.settle()
   assert.match(h.state().lastError, /preset projection unreadable/)
   assert.equal(h.state().analysisSessionId, id); assert.equal(h.createdSessions.length, 1)
   assert.equal(h.requests.length, 1)
+})
+
+test('observations are released on success and missing projections never rotate a session', async (t) => {
+  const h = await createHost(); t.after(h.dispose)
+  await h.trail.manualCapture(); await h.settle()
+  const id = h.state().analysisSessionId
+  let released = 0
+  h.ctx.sessionQuery.observeSession = async (key, { signal }) => {
+    assert.equal(key, id); assert.equal(signal.aborted, false)
+    return { projections: { values: released ? {} : { agentPreset: 'standard' } },
+      [Symbol.dispose]() { released++ } }
+  }
+  await h.trail.manualCapture(); await h.settle()
+  assert.equal(released, 1); assert.equal(h.requests.length, 2)
+  await h.trail.manualCapture(); await h.settle()
+  assert.equal(released, 2); assert.match(h.state().lastError, /缺少 agentPreset/)
+  assert.equal(h.requests.length, 2); assert.equal(h.createdSessions.length, 1)
+})
+
+test('older hosts with only inspectSession still reuse the saved preset', async (t) => {
+  const h = await createHost(); t.after(h.dispose)
+  delete h.ctx.sessionQuery.observeSession
+  h.ctx.sessionQuery.inspectSession = async (id, read) => read(h.conversations.get(id))
+  await h.trail.manualCapture(); await h.settle()
+  await h.trail.manualCapture(); await h.settle()
+  assert.equal(h.requests.length, 2); assert.equal(h.createdSessions.length, 1)
+  assert.equal(h.state().lastError, null)
 })
